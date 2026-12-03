@@ -22,3 +22,8 @@ export {
   sumTestRunReportMetrics,
 } from './reporting/metrics';
 export * from './reporting/execution-record';
+export {
+  codelyLaunchKey,
+  runWithCodelyRun,
+  runWithCodelySessionScope,
+} from '../ai-model/service-caller/codely/session-scope';

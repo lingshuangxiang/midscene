@@ -6,6 +6,7 @@ import {
   WorkflowPublicationError,
   asExecutionError,
   observeResourceOperations,
+  runWithCodelyRun,
   sumTestRunReportMetrics,
 } from '@midscene/core/internal/test-runner';
 import type {
@@ -138,7 +139,9 @@ export async function runPreparedTestProject(
   return traceTestRunExecution(executionContext, () => {
     const reports = new ReportSession(join(plan.runDir, 'records'));
     return runWithMidsceneRunDir(plan.artifactDir, () =>
-      reports.run(() => runWithReportSession(plan, reports)),
+      reports.run(() =>
+        runWithCodelyRun(() => runWithReportSession(plan, reports)),
+      ),
     );
   });
 }

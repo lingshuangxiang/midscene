@@ -113,6 +113,48 @@ afterEach(async () => {
   );
 });
 
+it('queues one Codely configuration before the attempt timeout and preserves missing usage', async () => {
+  const codely = {
+    name: 'codely-vl',
+    family: 'codely-vl',
+    baseUrl: 'codely://acp',
+  } satisfies ModelCallConfig;
+  let inFlight = 0;
+  let peak = 0;
+  mocks.locate.mockImplementation(async (_prompt, agent) => {
+    peak = Math.max(peak, ++inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    agent.options.onLLMUsage({ time_cost: 20 });
+    inFlight--;
+    return { center: [0.5, 0.5] };
+  });
+  const testcases = Array.from({ length: 10 }, (_, index) =>
+    fixture(`codely-${index}`),
+  );
+  const { directory } = await runBenchmark({
+    testcases,
+    models: [codely, { ...codely, displayName: 'same CLI config' }],
+    outputDirectory: await outputRoot(),
+    concurrency: 20,
+    retries: 0,
+    timeoutMs: 400,
+  });
+  expect(peak).toBe(1);
+  expect(mocks.instances).toHaveLength(20);
+  expect(
+    mocks.instances[0].options.modelConfig.MIDSCENE_MODEL_API_KEY,
+  ).toBeUndefined();
+  for (const modelDirectory of ['codely-vl', 'same_CLI_config']) {
+    const result = await readResult(directory, 'codely-9', modelDirectory);
+    expect(result.output).toMatchObject({ correct: true });
+    expect(result.profiling).toMatchObject({
+      calls: 1,
+      usageStatus: 'missing',
+    });
+    expect(result.profiling).not.toHaveProperty('totalTokens');
+  }
+});
+
 describe('runTestcase', () => {
   it('uses the selected instruction and captured image through an isolated model config', async () => {
     const testcase = fixture('case-a', { instructionLanguage: 'zh' });

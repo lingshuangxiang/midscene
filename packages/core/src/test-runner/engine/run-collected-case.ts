@@ -1,5 +1,6 @@
 import { getDebug } from '@midscene/shared/logger';
 import { uuid as randomUUID } from '@midscene/shared/utils';
+import { runWithCodelySessionScope } from '../../ai-model/service-caller/codely/session-scope';
 import { NodeScopeTeardownError, WorkflowLifecycleError } from '../errors';
 import type { CollectedCase, NormalizedStep } from '../parser/types';
 import { executeStep } from './execute-step';
@@ -28,6 +29,15 @@ import type {
 } from './types';
 
 export async function runCollectedCase<TContext = undefined>(
+  collectedCase: CollectedCase,
+  options: RunCollectedCaseOptions<TContext>,
+): Promise<CaseRunResult> {
+  return runWithCodelySessionScope(() =>
+    runCaseAttempt(collectedCase, options),
+  );
+}
+
+async function runCaseAttempt<TContext>(
   collectedCase: CollectedCase,
   options: RunCollectedCaseOptions<TContext>,
 ): Promise<CaseRunResult> {

@@ -2,6 +2,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { type AIUsageInfo, Agent } from '@midscene/core';
+import {
+  codelyLaunchKey,
+  runWithCodelyRun,
+  runWithCodelySessionScope,
+} from '@midscene/core/internal/test-runner';
 import { encodedImageInfoOfBuffer } from '@midscene/shared/img';
 import { deepFreeze, isPlainObject, sortBy, sum, sumBy } from 'es-toolkit';
 import PQueue from 'p-queue';
@@ -14,6 +19,7 @@ import {
   type ModelCallConfig,
   type Profile,
   type ReportMetaInput,
+  isCodelyBenchmarkEndpoint,
   modelCallConfigSchema,
   outputSchema,
   resultSchema,
@@ -89,10 +95,11 @@ function usageProfile(
   usages: AIUsageInfo[],
   calls: ObservedCall[],
   durationMs: number,
-  family: ModelCallConfig['family'],
+  model: ModelCallConfig,
   output: Output,
 ): Profile {
   const observed = calls.length > 0;
+  const codely = isCodelyBenchmarkEndpoint(model.baseUrl);
   const samples: ObservedCall[] = observed
     ? calls
     : usages.map((usage) => ({
@@ -106,7 +113,7 @@ function usageProfile(
   if (!samples.length) return { durationMs, usageStatus: 'missing' };
   // System One validates input/output usage; other SDK callbacks may hide missing fields.
   const complete =
-    (observed || (family === 'jev' && output.type !== 'ERROR')) &&
+    (observed || (model.family === 'jev' && output.type !== 'ERROR')) &&
     samples.every(
       (sample) =>
         validCount(sample.input) &&
@@ -124,7 +131,7 @@ function usageProfile(
     calls: samples.length,
     usageStatus: complete
       ? 'complete'
-      : observed && !hasUsage
+      : (observed || codely) && !hasUsage
         ? 'missing'
         : 'partial',
   };
@@ -145,7 +152,9 @@ function usageProfile(
     const values = samples.map((sample) => sample[source]).filter(validCount);
     if (values.length) profiling[target as keyof typeof fields] = sum(values);
   }
-  if (!complete)
+  if (codely)
+    profiling.usageNote = 'Codely ACP does not report per-request token usage.';
+  else if (!complete)
     profiling.usageNote = observed
       ? 'One or more observed requests did not provide complete token usage. Known values are partial totals.'
       : usageNote;
@@ -198,15 +207,25 @@ function errorOutput(error: unknown, httpStatus?: number): Output {
   };
 }
 
-export async function runTestcase({
-  testcase: supplied,
-  model: suppliedModel,
-  timeoutMs = 60_000,
-}: {
+interface RunTestcaseOptions {
   testcase: LoadedTestcase;
   model: ModelCallConfig;
   timeoutMs?: number;
-}): Promise<AttemptResult> {
+}
+
+export async function runTestcase(
+  options: RunTestcaseOptions,
+): Promise<AttemptResult> {
+  if (isCodelyBenchmarkEndpoint(options.model.baseUrl))
+    return runWithCodelySessionScope(() => runTestcaseAttempt(options));
+  return runTestcaseAttempt(options);
+}
+
+async function runTestcaseAttempt({
+  testcase: supplied,
+  model: suppliedModel,
+  timeoutMs = 60_000,
+}: RunTestcaseOptions): Promise<AttemptResult> {
   const startTime = Date.now();
   const startedAt = performance.now();
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
@@ -261,7 +280,9 @@ export async function runTestcase({
         screenshotShrinkFactor: shrink,
         modelConfig: {
           MIDSCENE_MODEL_BASE_URL: model.baseUrl,
-          MIDSCENE_MODEL_API_KEY: model.apiKey,
+          ...(model.apiKey === undefined
+            ? {}
+            : { MIDSCENE_MODEL_API_KEY: model.apiKey }),
           MIDSCENE_MODEL_FAMILY: model.family,
           MIDSCENE_MODEL_NAME: model.name,
           MIDSCENE_MODEL_RETRY_COUNT: '0',
@@ -419,7 +440,7 @@ export async function runTestcase({
     output: finalOutput,
     profiling: {
       startTime,
-      ...usageProfile(usages, calls, durationMs, model.family, finalOutput),
+      ...usageProfile(usages, calls, durationMs, model, finalOutput),
     },
   });
 }
@@ -471,17 +492,7 @@ export type BenchmarkProgress = {
   error?: Output['error'];
 };
 
-export async function runBenchmark({
-  testcases: supplied,
-  models: suppliedModels,
-  meta: suppliedMeta,
-  datasetLicense,
-  outputDirectory,
-  concurrency = 64,
-  retries = 2,
-  timeoutMs = 60_000,
-  onProgress,
-}: {
+interface RunBenchmarkOptions {
   testcases: LoadedTestcase[];
   models: ModelCallConfig[];
   meta?: ReportMetaInput;
@@ -491,7 +502,25 @@ export async function runBenchmark({
   retries?: number;
   timeoutMs?: number;
   onProgress?: (progress: BenchmarkProgress) => void;
-}): Promise<{ directory: string }> {
+}
+
+export async function runBenchmark(
+  options: RunBenchmarkOptions,
+): Promise<{ directory: string }> {
+  return runWithCodelyRun(() => runBenchmarkInScope(options));
+}
+
+async function runBenchmarkInScope({
+  testcases: supplied,
+  models: suppliedModels,
+  meta: suppliedMeta,
+  datasetLicense,
+  outputDirectory,
+  concurrency = 64,
+  retries = 2,
+  timeoutMs = 60_000,
+  onProgress,
+}: RunBenchmarkOptions): Promise<{ directory: string }> {
   // Capture every caller-owned reference before the first asynchronous boundary.
   const captured = cloneLoadedTestcases(supplied);
   const models = suppliedModels.map((model) => {
@@ -578,19 +607,34 @@ export async function runBenchmark({
     ),
   );
   const queue = new PQueue({ concurrency });
+  const codelyQueues = new Map<string, PQueue>();
+  const attemptQueue = (model: ModelCallConfig) => {
+    if (!isCodelyBenchmarkEndpoint(model.baseUrl)) return undefined;
+    const key = codelyLaunchKey({
+      modelName: model.name,
+      reasoningEnabled: model.reasoningEnabled,
+    });
+    let providerQueue = codelyQueues.get(key);
+    if (!providerQueue) {
+      providerQueue = new PQueue({ concurrency: 1 });
+      codelyQueues.set(key, providerQueue);
+    }
+    return providerQueue;
+  };
   let completed = 0;
   const pending = tasks.map(async ({ model, modelDirectory, record }) => {
     const attempts: AttemptResult[] = [];
+    const providerQueue = attemptQueue(model);
     try {
       await pRetry(
         async () => {
-          const attempt = await queue.add(() =>
-            runTestcase({
-              testcase: record,
-              model,
-              timeoutMs,
-            }),
-          );
+          const run = () =>
+            queue.add(() =>
+              runTestcase({ testcase: record, model, timeoutMs }),
+            );
+          const attempt = await (providerQueue
+            ? providerQueue.add(run)
+            : run());
           if (!attempt) throw new Error('Queue returned no attempt');
           attempts.push(attempt);
           if (attempt.output.type === 'ERROR') {

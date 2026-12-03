@@ -34,7 +34,7 @@ export MIDSCENE_MODEL_FAMILY="codely-vl"
 ```
 
 Ensure `codely` is on `PATH` and can make model requests. This integration was
-verified with Codely `1.0.0-rc.60` on macOS. It requires ACP v1 and a main model
+verified with Codely `1.0.0-rc.73` on macOS. It requires ACP v1 and a main model
 that accepts images. Browser runtimes are unsupported; on Windows, npm's
 `codely.cmd` shim cannot be launched by this provider's shell-free process API.
 
@@ -43,19 +43,23 @@ boxes normalized to 0–1000. It does not identify the model vendor behind the
 Codely alias. If you choose a different Codely model, select a compatible
 Midscene family and verify its localization behavior.
 
-Within one YAML script execution, Midscene reuses one Codely process and ACP
-session for each model/reasoning configuration. Separate script executions
-have separate sessions. In SDK scripts, calls on the same Agent reuse sessions
-until `await agent.destroy()`; always destroy the Agent in a `finally` block.
-Unscoped low-level model calls still use a temporary session per call.
-Concurrent requests within a scope are serialized. A failed or cancelled
-request discards its session, so a retry may create a replacement.
+A Midscene Test run, a standalone YAML execution, or a Grounding Benchmark
+run starts one Codely CLI process per model and reasoning configuration as
+needed. Each Case attempt or benchmark attempt gets its own ACP session.
+Steps and hooks within a Case attempt share a session and run their model
+requests serially on the connection. For a standalone SDK Agent, successive
+calls reuse its process and session until `await agent.destroy()`. Use
+`finally` to destroy the Agent.
 
-Each `session/prompt` supplies the current task's instructions, conversation,
-text, and images. This lets planning, locating, and assertions share a session
-while specifying their own output formats. Earlier turns remain in Codely's
-context, so long scripts can consume more context; fewer sessions does not
-imply fewer inference requests or lower token usage.
+Each `session/prompt` includes the current task's instructions, conversation,
+text, and images. Planning, locating, and assertions can share a session
+and specify their own output formats. Earlier turns remain in the session
+context. A failed or cancelled request retires the session. Midscene reuses
+the process when the connection is healthy and the preceding turn has ended.
+
+Grounding Benchmark accepts `codely://acp` with the local CLI login. The
+benchmark model entry may omit the API key and reference pricing and
+performance data.
 
 Built-in tools, skills, agents, hooks, and UPM are disabled; tool or permission
 requests fail the model call. Midscene continues to own device actions. HTTP
@@ -63,12 +67,10 @@ API keys, proxy settings, extra request bodies, and protocol settings do not
 configure this transport. Explicit reasoning-enabled and reasoning-effort
 settings are passed to Codely; support depends on its selected model.
 
-This route uses Codely's remote model access and account quota. Existing
-Midscene timeout, cancellation, retries, streaming callbacks, and model-call
-recording apply. ACP context occupancy is not per-request token usage, so
-Midscene reports zero placeholders for token counts. Session reuse reduces
-CLI startup overhead; verify response formats, latency, and reliability on
-your tasks before relying on this route.
+This route uses Codely's remote model access and account quota. Midscene
+applies the configured timeouts, cancellation, retries, streaming callbacks,
+and model-call recording. Reports show per-request token counts as unavailable
+when ACP only provides session context occupancy.
 
 ## Supported models
 

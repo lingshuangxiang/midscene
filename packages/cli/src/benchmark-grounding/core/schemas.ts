@@ -46,10 +46,13 @@ export type LoadedTestcase = {
   files: Record<string, Buffer>;
 };
 
-export const modelCallConfigSchema = z
+export const isCodelyBenchmarkEndpoint = (baseUrl: string) =>
+  baseUrl.trim().toLowerCase() === 'codely://acp';
+
+const modelCallConfigFields = z
   .object({
     baseUrl: text.url(),
-    apiKey: text,
+    apiKey: text.optional(),
     name: text,
     family: z.custom<(typeof MODEL_FAMILY_VALUES)[number]>(
       (value) =>
@@ -65,6 +68,11 @@ export const modelCallConfigSchema = z
     extraBody: z.record(z.unknown()).optional(),
   })
   .strict();
+export const modelCallConfigSchema = modelCallConfigFields.refine(
+  ({ baseUrl, apiKey }) =>
+    isCodelyBenchmarkEndpoint(baseUrl) || apiKey !== undefined,
+  { path: ['apiKey'], message: 'API key is required for this model endpoint' },
+);
 export type ModelCallConfig = z.infer<typeof modelCallConfigSchema>;
 
 const pricingSchema = z
@@ -104,8 +112,8 @@ function createReportMetaSchema<T extends z.ZodTypeAny>(
               name: text.optional(),
               family: text.optional(),
               displayName: text.optional(),
-              protocol: modelCallConfigSchema.shape.protocol,
-              reasoningEnabled: modelCallConfigSchema.shape.reasoningEnabled,
+              protocol: modelCallConfigFields.shape.protocol,
+              reasoningEnabled: modelCallConfigFields.shape.reasoningEnabled,
               displayFamily: text.optional(),
               reference: z
                 .object({

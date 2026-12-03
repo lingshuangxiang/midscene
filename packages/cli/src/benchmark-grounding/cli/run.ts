@@ -7,7 +7,11 @@ import c from 'tinyrainbow';
 import { z } from 'zod';
 import { loadDatasetLicense, runBenchmark } from '../core';
 import { mergeModelMeta } from '../core/metadata';
-import { modelCallConfigSchema, reportMetaInputSchema } from '../core/schemas';
+import {
+  isCodelyBenchmarkEndpoint,
+  modelCallConfigSchema,
+  reportMetaInputSchema,
+} from '../core/schemas';
 import { formatDuration, printHeader, printResult, write } from './output';
 import { prepareTestcases } from './prepare';
 import { writeReport } from './report';
@@ -81,18 +85,21 @@ export function runCommand() {
           `Unknown benchmark models: ${[...requested].map((name) => JSON.stringify(name)).join(', ')}. Use displayName, or name when displayName is omitted.`,
         );
       const modelMeta = mergeModelMeta(meta?.models);
-      const missing = models.flatMap(({ name, displayName = name }) => {
-        const reference = modelMeta[displayName]?.reference;
-        const fields = [
-          !reference?.pricing && 'pricing',
-          !reference?.performance && 'performance',
-        ].filter(Boolean);
-        return fields.length
-          ? [
-              `  - ${JSON.stringify(displayName)}: missing ${fields.join(' and ')}`,
-            ]
-          : [];
-      });
+      const missing = models.flatMap(
+        ({ baseUrl, name, displayName = name }) => {
+          if (isCodelyBenchmarkEndpoint(baseUrl)) return [];
+          const reference = modelMeta[displayName]?.reference;
+          const fields = [
+            !reference?.pricing && 'pricing',
+            !reference?.performance && 'performance',
+          ].filter(Boolean);
+          return fields.length
+            ? [
+                `  - ${JSON.stringify(displayName)}: missing ${fields.join(' and ')}`,
+              ]
+            : [];
+        },
+      );
       if (missing.length)
         throw new Error(
           [

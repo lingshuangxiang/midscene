@@ -9,6 +9,14 @@ type RpcMessage = {
   error?: { code?: number; message?: string };
 };
 
+export class CodelyRPCError extends Error {
+  constructor(readonly code?: number) {
+    super(
+      `Codely ACP request failed (code=${code}). Check Codely login and model access.`,
+    );
+  }
+}
+
 export class CodelyACPClient {
   private nextId = 1;
   private failure?: Error;
@@ -85,6 +93,14 @@ export class CodelyACPClient {
     this.failure ??= error;
     for (const pending of this.pending.values()) pending.reject(this.failure);
     this.pending.clear();
+  }
+
+  get hasStarted() {
+    return this.child.pid !== undefined;
+  }
+
+  get isHealthy() {
+    return !this.failure;
   }
 
   notify(method: string, params: Record<string, unknown>) {
@@ -175,10 +191,6 @@ export class CodelyACPClient {
           );
           return;
         }
-        this.record({
-          type: 'chunk',
-          protocol: { direction: 'server', ...message },
-        });
         this.onNotification(message);
       }
       return;
@@ -198,13 +210,9 @@ export class CodelyACPClient {
       },
     });
     if (message.error) {
-      pending.reject(
-        new Error(
-          `codely ACP request failed (code=${message.error.code}). Check Codely login and model access.`,
-        ),
-      );
+      pending.reject(new CodelyRPCError(message.error.code));
     } else if (!Object.hasOwn(message, 'result')) {
-      pending.reject(new Error('codely ACP response is missing result'));
+      this.fail(new Error('Codely ACP response is missing result'));
     } else {
       pending.resolve(message.result);
     }
