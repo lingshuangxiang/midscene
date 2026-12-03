@@ -9,11 +9,11 @@ test('uses Midscene source parser and normalized-to-pixel codec', () => {
   assert.deepEqual(
     locate.parseResponse('```json\n{"bbox":[300,500,400,600]}\n```', size)
       .center,
-    [420, 1469],
+    [421, 1469],
   );
   assert.deepEqual(
     locate.parseResponse('{"bbox":[0,0,1000,1000]}', size).center,
-    [600, 1335],
+    [601, 1336],
   );
   assert.equal(locate.userPrompt, 'Find: TapTap 应用图标');
   assert.ok(

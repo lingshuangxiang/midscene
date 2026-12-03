@@ -51,7 +51,7 @@ const autoGlmAdapter = new ResolvedModelAdapter(
   'auto-glm',
 );
 
-const context: UIContext = {
+const uiContext: UIContext = {
   screenshot: {
     base64: 'data:image/png;base64,AA==',
   } as any,
@@ -64,7 +64,7 @@ const context: UIContext = {
 
 function createPlanOptions(overrides: Partial<PlanOptions> = {}): PlanOptions {
   return {
-    context,
+    uiContext,
     actionSpace: [],
     modelRuntime: {
       config: {
@@ -126,8 +126,7 @@ describe('createAutoGlmPlanner messages', () => {
         ],
       },
       createPlanOptions({
-        actionContext:
-          '<CONTEXT>\nprefer the primary submit button\n</CONTEXT>',
+        userContext: 'prefer the primary submit button',
         conversationHistory,
         abortSignal: abortController.signal,
       }),

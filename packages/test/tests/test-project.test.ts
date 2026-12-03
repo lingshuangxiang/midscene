@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, rs } from '@rstest/core';
 import { loadTestProject } from '../src/cli/test-project';
 import { NodeRegistry } from '../src/engine/registry';
 
@@ -58,7 +58,9 @@ describe('test project config', () => {
           : 'implicit default project keeps running files sequentially',
       );
       expect(error.message).toContain('fileSetup');
-      expect(error.message).toContain('https://midscenejs.com/');
+      expect(error.message).toContain(
+        'https://www.midscenejs.com/midscene-test/execution#existing-configurations',
+      );
 
       const migrated = createConfig(`export default {
         test: { maxConcurrentProjects: ${limit}, maxConcurrentFiles: ${fileLimit} },
@@ -323,7 +325,7 @@ describe('test project config', () => {
   });
 
   it('attaches root setup to the implicit Project without executing it', async () => {
-    const marker = vi.fn();
+    const marker = rs.fn();
     (globalThis as Record<string, unknown>).__testSetupMarker = marker;
     const { path } = createConfig(`
       export default {
@@ -512,7 +514,7 @@ describe('test project config', () => {
   );
 
   it('resolves Project selectors, setup binding, test options, and output', async () => {
-    const setupMarker = vi.fn();
+    const setupMarker = rs.fn();
     (globalThis as Record<string, unknown>).__testSetupMarker = setupMarker;
     const { path } = createConfig(`
       const androidSetup = {
@@ -761,7 +763,7 @@ describe('test project config', () => {
     expect(error.message).toContain(`Failed to load Midscene config "${path}"`);
     expect(error.cause).toBeInstanceOf(Error);
     expect(error.cause.message).toMatch(
-      /Expected a semicolon|Unexpected token|'const' declarations must be initialized/,
+      /Expected a semicolon|Unexpected token|Missing initializer in const declaration|'const' declarations must be initialized/,
     );
   });
 
@@ -801,7 +803,7 @@ describe('test project config', () => {
   });
 
   it('does not execute a config twice when it throws a runtime SyntaxError', async () => {
-    const marker = vi.fn();
+    const marker = rs.fn();
     (globalThis as Record<string, unknown>).__testSetupMarker = marker;
     const { path } = createConfig(`
       globalThis.__testSetupMarker();
@@ -813,7 +815,7 @@ describe('test project config', () => {
   });
 
   it('falls back once when an imported module has an unknown extension', async () => {
-    const marker = vi.fn();
+    const marker = rs.fn();
     (globalThis as Record<string, unknown>).__testSetupMarker = marker;
     const { directory, path } = createConfig(`
       import './plugin.unsupported';
@@ -827,7 +829,7 @@ describe('test project config', () => {
   });
 
   it('does not retry runtime errors that only reuse a loader error code', async () => {
-    const marker = vi.fn();
+    const marker = rs.fn();
     (globalThis as Record<string, unknown>).__testSetupMarker = marker;
     const { path } = createConfig(`
       globalThis.__testSetupMarker();

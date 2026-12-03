@@ -1,5 +1,5 @@
 import { DEFAULT_MIDSCENE_RECORDER_MARKDOWN_MAX_SCREENSHOTS } from '@midscene/shared/recorder';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from '@rstest/core';
 import { resolveSelectedDeviceId } from '../src/renderer/playground/selectors';
 import { toStudioRecorderCodegenInput } from '../src/renderer/recorder/codegen-adapter';
 import { mapPreviewRecorderEventToStudioRecordedEvent } from '../src/renderer/recorder/event-mapper';
@@ -104,6 +104,8 @@ describe('studio recorder selectors', () => {
         executionUxHints: [],
         metadata: {
           wdaGatewayId: gatewayId,
+          wdaDisplayId: 3,
+          defaultActiveApplication: 'com.apple.mobilesafari',
           wdaHost: 'gateway.example',
           wdaPort: 443,
           sessionDisplayName: 'iPhone',
@@ -115,6 +117,8 @@ describe('studio recorder selectors', () => {
       deviceId: gatewayId,
       label: 'iPhone',
       values: {
+        wdaDisplayId: 3,
+        defaultActiveApplication: 'com.apple.mobilesafari',
         wdaBaseUrl: '${WDA_BASE_URL}',
         wdaMjpegUrl: '${WDA_MJPEG_URL}',
         sessionId: '${WDA_SESSION_ID}',
@@ -145,6 +149,10 @@ describe('studio recorder selectors', () => {
       updatedAt: 1,
     });
     expect(yaml).toContain('wdaBaseUrl: "${WDA_BASE_URL}"');
+    expect(yaml).toContain('wdaDisplayId: 3');
+    expect(yaml).toContain(
+      'defaultActiveApplication: "com.apple.mobilesafari"',
+    );
     expect(yaml).toContain('wdaMjpegUrl: "${WDA_MJPEG_URL}"');
     expect(yaml).toContain('sessionId: "${WDA_SESSION_ID}"');
     expect(yaml).not.toContain('secret');
@@ -159,10 +167,10 @@ describe('studio recorder selectors', () => {
     };
     const otherWebTarget = {
       platformId: 'web' as const,
-      deviceId: 'https://midscenejs.com',
+      deviceId: 'https://www.midscenejs.com',
       label: 'Midscene',
       values: {
-        url: 'https://midscenejs.com',
+        url: 'https://www.midscenejs.com',
         viewportWidth: 1280,
         viewportHeight: 720,
       },

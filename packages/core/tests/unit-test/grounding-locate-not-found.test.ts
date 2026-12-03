@@ -50,10 +50,10 @@ describe('grounding locate not-found parsing', () => {
     },
     {
       content: '```json\n[{"bbox_1":920,"ymin":73,"xmax":964,"ymax":98}]\n```',
-      expectedFeedback: 'Expected to be a JSON object, got array',
+      expectedFeedback: 'Missing required coordinate field "bbox_2d"',
     },
     {
-      content: '[{"bbox_2d":[100,200,300,400]}]',
+      content: '[{"bbox_2d":[100,200,300,400]},{"bbox_2d":[500,600,700,800]}]',
       expectedFeedback: 'Expected to be a JSON object, got array',
     },
   ])(
@@ -67,7 +67,7 @@ describe('grounding locate not-found parsing', () => {
         });
 
       const result = await AiLocateElement({
-        context: createFakeContext(),
+        uiContext: createFakeContext(),
         targetElementDescription: 'top-right menu button',
         modelRuntime: getModelRuntime({ ...modelConfig, modelFamily: 'qwen3' }),
       });
@@ -87,6 +87,25 @@ describe('grounding locate not-found parsing', () => {
     },
   );
 
+  it('accepts a single Qwen3 bbox object in an array without retrying', async () => {
+    const content = '[{"bbox_2d":[100,200,300,400]}]';
+    rs.mocked(callGenerativeAI).mockResolvedValueOnce({
+      content,
+      isStreamed: false,
+    });
+
+    const result = await AiLocateElement({
+      uiContext: createFakeContext(),
+      targetElementDescription: 'top-right menu button',
+      modelRuntime: getModelRuntime({ ...modelConfig, modelFamily: 'qwen3' }),
+    });
+
+    expect(callGenerativeAI).toHaveBeenCalledTimes(1);
+    expect(result.parseResult.element?.center).toBeDefined();
+    expect(result.parseResult.errors).toEqual([]);
+    expect(result.rawResponse).toBe(content);
+  });
+
   it('preserves the missing-field error and response after retries are exhausted', async () => {
     const content = '{"error":"target element is not found"}';
     rs.mocked(callGenerativeAI).mockResolvedValue({
@@ -95,7 +114,7 @@ describe('grounding locate not-found parsing', () => {
     });
 
     const result = await AiLocateElement({
-      context: createFakeContext(),
+      uiContext: createFakeContext(),
       targetElementDescription: 'missing button',
       modelRuntime: getModelRuntime(modelConfig),
     });
@@ -109,6 +128,25 @@ describe('grounding locate not-found parsing', () => {
       'target element is not found',
     );
     expect(result.rawResponse).toBe(content);
+    expect(result.parseResult.outcome).toBeUndefined();
+  });
+
+  it('does not treat an API failure mentioning not found as a refusal', async () => {
+    rs.mocked(callGenerativeAI).mockRejectedValue(
+      new Error('404 model not found'),
+    );
+
+    const result = await AiLocateElement({
+      uiContext: createFakeContext(),
+      targetElementDescription: 'missing button',
+      modelRuntime: getModelRuntime({ ...modelConfig, retryCount: 0 }),
+    });
+
+    expect(result.parseResult.element).toBeUndefined();
+    expect(result.parseResult.errors).toEqual([
+      'AI call error: 404 model not found',
+    ]);
+    expect(result.parseResult.outcome).toBeUndefined();
   });
 
   it('skips coordinate parsing when result key is an empty array', async () => {
@@ -118,7 +156,7 @@ describe('grounding locate not-found parsing', () => {
     });
 
     const result = await AiLocateElement({
-      context: createFakeContext(),
+      uiContext: createFakeContext(),
       targetElementDescription: 'missing button',
       modelRuntime: getModelRuntime(modelConfig),
     });
@@ -128,6 +166,7 @@ describe('grounding locate not-found parsing', () => {
     expect(result.parseResult).toEqual({
       element: undefined,
       errors: ['target element is not found'],
+      outcome: 'not-found',
     });
   });
 
@@ -144,7 +183,7 @@ describe('grounding locate not-found parsing', () => {
       });
 
     const result = await AiLocateElement({
-      context: createFakeContext(),
+      uiContext: createFakeContext(),
       targetElementDescription: 'invalid coordinate target',
       modelRuntime: getModelRuntime(modelConfig),
     });
@@ -174,7 +213,7 @@ describe('grounding locate not-found parsing', () => {
     });
 
     const result = await AiLocateElement({
-      context: createFakeContext(),
+      uiContext: createFakeContext(),
       targetElementDescription: 'invalid coordinate target',
       modelRuntime: getModelRuntime({ ...modelConfig, retryCount: 0 }),
     });
@@ -186,6 +225,7 @@ describe('grounding locate not-found parsing', () => {
     expect(result.parseResult.errors?.[0]).toContain(
       'modelName=test-model modelFamily=qwen2.5-vl',
     );
+    expect(result.parseResult.outcome).toBeUndefined();
   });
 
   it('retries JSON parsing through the same locate retry loop', async () => {
@@ -200,7 +240,7 @@ describe('grounding locate not-found parsing', () => {
       });
 
     const result = await AiLocateElement({
-      context: createFakeContext(),
+      uiContext: createFakeContext(),
       targetElementDescription: 'target with malformed JSON',
       modelRuntime: getModelRuntime(modelConfig),
     });
@@ -221,7 +261,7 @@ describe('grounding locate not-found parsing', () => {
       });
 
     const result = await AiLocateSection({
-      context: createFakeContext(),
+      uiContext: createFakeContext(),
       sectionDescription: 'invalid coordinate section',
       modelRuntime: getModelRuntime(modelConfig),
     });
@@ -255,10 +295,10 @@ describe('grounding locate not-found parsing', () => {
       },
       'test-custom-locate',
     );
-    const context = createFakeContext();
+    const uiContext = createFakeContext();
 
     const result = await AiLocateElement({
-      context,
+      uiContext,
       targetElementDescription: 'custom target',
       modelRuntime: {
         config: {
@@ -291,7 +331,7 @@ describe('grounding locate not-found parsing', () => {
 
     expect(locateFn).toHaveBeenCalledWith(
       expect.objectContaining({
-        targetElementDescription: 'custom target',
+        targetElementDescription: { prompt: 'custom target' },
         locateImage: {
           imageBase64: 'data:image/png;base64,CROP==',
           width: 300,
@@ -325,7 +365,7 @@ describe('grounding locate not-found parsing', () => {
       });
 
     const result = await AiLocateSection({
-      context: createFakeContext(),
+      uiContext: createFakeContext(),
       sectionDescription: 'target section',
       modelRuntime: getModelRuntime(modelConfig),
     });
@@ -346,7 +386,7 @@ describe('grounding locate not-found parsing', () => {
     });
 
     const result = await AiLocateSection({
-      context: createFakeContext(),
+      uiContext: createFakeContext(),
       sectionDescription: 'missing section',
       modelRuntime: getModelRuntime(modelConfig),
     });

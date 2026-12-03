@@ -151,6 +151,8 @@ export type AndroidDeviceOpt = {
      * @default 100000000 (100 Mbps)
      */
     videoBitRate?: number;
+    /** Optional MediaCodec frame-rate hint (positive 32-bit integer). Omit to use the scrcpy encoder default. The capture limit stays at 10 fps. */
+    frameRate?: number;
     /**
      * Time in milliseconds to wait for a fresh keyframe after scrcpy accepts
      * an in-band video reset. Increase this for devices whose display capture
@@ -195,6 +197,10 @@ export type IOSDeviceOpt = {
   iOSDeviceClassOverride?: string;
   /** Custom device actions to register */
   customActions?: DeviceAction<any>[];
+  /** Display to capture and interact with, from WebDriverAgent /wda/screens. */
+  wdaDisplayId?: number;
+  /** Preferred active app bundle ID for WDA, particularly in Split View. */
+  defaultActiveApplication?: string;
   /** WebDriverAgent port (default: 8100) */
   wdaPort?: number;
   /** WebDriverAgent host (default: 'localhost') */

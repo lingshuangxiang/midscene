@@ -1,6 +1,7 @@
 import { ResolvedModelAdapter } from '@/ai-model/model-adapter/resolve';
 import { getModelRuntime } from '@/ai-model/models';
 import { callGenerativeAI } from '@/ai-model/service-caller';
+import { prepareResponses } from '@/ai-model/service-caller/openai/responses/responses';
 import { toResponsesInput } from '@/ai-model/service-caller/openai/responses/utils';
 import type { ConversationMessage } from '@/ai-model/service-caller/types';
 import { ConversationHistory } from '@/ai-model/workflows/planning/conversation-history';
@@ -35,6 +36,34 @@ const messages: ConversationMessage[] = [
     ],
   },
 ];
+
+it.each([
+  { label: 'default', overrides: {}, expected: 0 },
+  { label: 'user config', overrides: { temperature: 0.5 }, expected: 0.5 },
+  {
+    label: 'extra body',
+    overrides: { temperature: 0.5, extraBody: { temperature: 1 } },
+    expected: 1,
+  },
+])(
+  'omits $label temperature only for SIWC',
+  async ({ overrides, expected }) => {
+    for (const authMode of ['siwc', 'api-key'] as const) {
+      const { requestParams } = await prepareResponses({
+        messages,
+        modelRuntime: getModelRuntime({ ...config, ...overrides, authMode }),
+      });
+      if (authMode === 'siwc') {
+        expect(JSON.parse(JSON.stringify(requestParams))).not.toHaveProperty(
+          'temperature',
+        );
+      } else {
+        expect(requestParams.temperature).toBe(expected);
+      }
+    }
+  },
+);
+
 const usage = {
   input_tokens: 10,
   output_tokens: 5,
@@ -219,7 +248,8 @@ describe('Responses protocol', () => {
         cached_input: 3,
         request_id: 'req-test',
         slot: 'default',
-        retry_count: 0,
+        request_retry_count: 0,
+        parse_retry_count: 0,
         request_kind: 'responses',
       },
     });
@@ -408,7 +438,7 @@ describe('Responses protocol', () => {
     const result = await callGenerativeAI(messages, runtime);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(prepare).toHaveBeenCalledTimes(1);
-    expect(result.usage?.retry_count).toBe(1);
+    expect(result.usage?.request_retry_count).toBe(1);
     expect(runtime.onUsage).toHaveBeenCalledTimes(1);
     expect(requestBody(0)).toEqual(requestBody(1));
   });
@@ -424,7 +454,7 @@ describe('Responses protocol', () => {
       getModelRuntime({ ...config, retryCount: 1 }),
       { stream: true, onChunk: rs.fn() },
     );
-    expect(result.usage?.retry_count).toBe(1);
+    expect(result.usage?.request_retry_count).toBe(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

@@ -1,7 +1,10 @@
+import * as promptContext from '@/agent/prompt-context';
 import { TaskBuilder, locatePlanForLocate } from '@/agent/task-builder';
+import type { TaskCache } from '@/agent/task-cache';
 import { getMidsceneLocationSchema } from '@/ai-model';
 import { getModelRuntime } from '@/ai-model/models';
 import { AbstractInterface, defineActionSleep } from '@/device';
+import { getMidsceneDistanceSchema } from '@/distance-schema';
 import type Service from '@/service';
 import type { DeviceAction, PlanningAction } from '@/types';
 import { afterEach, describe, expect, it, rs } from '@rstest/core';
@@ -52,8 +55,100 @@ describe('TaskBuilder', () => {
   });
 
   afterEach(() => {
+    rs.restoreAllMocks();
     rs.useRealTimers();
   });
+
+  it.each([
+    { hasCoordinates: true, cacheable: false },
+    { hasCoordinates: false, cacheable: false },
+    { hasCoordinates: true, cacheable: undefined },
+    { hasCoordinates: false, cacheable: undefined },
+    { hasCoordinates: false, cacheable: true, withoutTaskCache: true },
+  ])(
+    'honors locate caching independently of the planner: %j',
+    async ({ hasCoordinates, cacheable, withoutTaskCache }) => {
+      const buildCacheKey = rs.spyOn(promptContext, 'buildLocateCacheKey');
+      const feature = { xpaths: ['/button'] };
+      const taskCache = {
+        isCacheResultUsed: true,
+        matchLocateCache: rs.fn(),
+        updateOrAppendCacheRecord: rs.fn(),
+      };
+      const device = new MockInterface([]);
+      const extractFeature = rs.fn().mockResolvedValue(feature);
+      const matchFeature = rs.fn();
+      device.cacheFeatureForPoint = extractFeature;
+      device.rectMatchesCacheFeature = matchFeature;
+      const locate = rs.fn().mockResolvedValue({
+        element: { center: [20, 20], description: 'target' },
+      });
+      const builder = new TaskBuilder({
+        getDefaultModelRuntime: () => mockModelRuntime,
+        interfaceInstance: device,
+        service: { locate } as unknown as Service,
+        taskCache: withoutTaskCache
+          ? undefined
+          : (taskCache as unknown as TaskCache),
+        actionSpace: [],
+      });
+      // A standalone locate may cache even if the configured planner cannot.
+      const planningModel = getModelRuntime({
+        ...mockModelRuntime.config,
+        modelFamily: 'auto-glm',
+      });
+      const prompt = hasCoordinates ? '' : 'target';
+      const { tasks } = await builder.build(
+        [
+          locatePlanForLocate({
+            prompt,
+            userContext: '选择列表第二项',
+            cacheable: true,
+            ...(hasCoordinates
+              ? { locatedPixelResult: { center: [20, 20] } }
+              : {}),
+          }),
+        ],
+        planningModel,
+        mockModelRuntime,
+        { cacheable },
+      );
+
+      await tasks[0].executor({
+        task: { timing: {} },
+        uiContext: { shrunkShotToLogicalRatio: 1, deprecatedDpr: 1 },
+      } as any);
+
+      if (cacheable !== false && !withoutTaskCache) {
+        expect(extractFeature).toHaveBeenCalledWith(
+          [20, 20],
+          expect.objectContaining({
+            targetDescription: prompt,
+            userContext: '选择列表第二项',
+          }),
+        );
+      }
+      expect(locate).toHaveBeenCalledTimes(hasCoordinates ? 0 : 1);
+      expect(matchFeature).not.toHaveBeenCalled();
+      if (cacheable === false || withoutTaskCache) {
+        expect(buildCacheKey).not.toHaveBeenCalled();
+        expect(taskCache.matchLocateCache).not.toHaveBeenCalled();
+        expect(extractFeature).not.toHaveBeenCalled();
+        expect(taskCache.updateOrAppendCacheRecord).not.toHaveBeenCalled();
+      } else {
+        const cacheKey = promptContext.buildLocateCacheKey(
+          prompt,
+          '选择列表第二项',
+        );
+        expect(taskCache.matchLocateCache).toHaveBeenCalledWith(cacheKey);
+        expect(extractFeature).toHaveBeenCalledOnce();
+        expect(taskCache.updateOrAppendCacheRecord).toHaveBeenCalledWith(
+          { type: 'locate', prompt: cacheKey, cache: feature },
+          undefined,
+        );
+      }
+    },
+  );
 
   it('normalizes the deprecated locate deepThink alias before task reporting', () => {
     const plan = locatePlanForLocate({
@@ -260,77 +355,106 @@ describe('TaskBuilder', () => {
     expect(tasks.at(-1)?.planningFeedbackMaxLength).toBe(123);
   });
 
-  it('uses promptDisplay for the located element passed to an action', async () => {
-    const actionSchema = z.object({
-      locate: getMidsceneLocationSchema().describe('element to locate'),
-    });
-    const mockAction: DeviceAction = {
-      name: 'Tap',
-      description: 'mock tap action',
-      paramSchema: actionSchema,
-      call: rs.fn(),
-    };
-    const mockInterface = new MockInterface([mockAction]);
-    const locateDump = {
-      taskInfo: { durationMs: 1 },
-      matchedElement: [
+  it.each([true, false])(
+    'uses the raw target description with context (cache hit: %s)',
+    async (cacheHit) => {
+      const actionSchema = z.object({
+        locate: getMidsceneLocationSchema().describe('element to locate'),
+      });
+      const mockAction: DeviceAction = {
+        name: 'Tap',
+        description: 'mock tap action',
+        paramSchema: actionSchema,
+        call: rs.fn(),
+      };
+      const mockInterface = new MockInterface([mockAction]);
+      const locateDump = {
+        taskInfo: { durationMs: 1 },
+        matchedElement: [
+          {
+            center: [50, 50],
+            rect: { left: 40, top: 40, width: 20, height: 20 },
+            description: 'orange',
+          },
+        ],
+      };
+      const insightService = {
+        contextRetrieverFn: rs.fn(),
+        locate: rs.fn(async () => ({
+          element: {
+            center: [50, 50],
+            rect: { left: 40, top: 40, width: 20, height: 20 },
+            description: 'orange',
+          },
+          dump: locateDump,
+        })),
+      } as unknown as Service;
+      const matchLocateCache = rs
+        .fn()
+        .mockReturnValue(
+          cacheHit
+            ? { cacheContent: { cache: { xpaths: ['/button'] } } }
+            : undefined,
+        );
+      mockInterface.rectMatchesCacheFeature = rs.fn().mockResolvedValue({
+        left: 40,
+        top: 40,
+        width: 20,
+        height: 20,
+      });
+      const taskBuilder = new TaskBuilder({
+        getDefaultModelRuntime: () => mockModelRuntime,
+        interfaceInstance: mockInterface,
+        service: insightService,
+        actionSpace: mockInterface.actionSpace(),
+        taskCache: { matchLocateCache, isCacheResultUsed: true } as any,
+      });
+      const plans: PlanningAction[] = [
         {
-          center: [50, 50],
-          rect: { left: 40, top: 40, width: 20, height: 20 },
-          description:
-            '<CONTEXT>favorite fruit rule</CONTEXT><LOCATE_TARGET>orange</LOCATE_TARGET>',
-        },
-      ],
-    };
-    const insightService = {
-      contextRetrieverFn: rs.fn(),
-      locate: rs.fn(async () => ({
-        element: {
-          center: [50, 50],
-          rect: { left: 40, top: 40, width: 20, height: 20 },
-          description:
-            '<CONTEXT>favorite fruit rule</CONTEXT><LOCATE_TARGET>orange</LOCATE_TARGET>',
-        },
-        dump: locateDump,
-      })),
-    } as unknown as Service;
-    const taskBuilder = new TaskBuilder({
-      getDefaultModelRuntime: () => mockModelRuntime,
-      interfaceInstance: mockInterface,
-      service: insightService,
-      actionSpace: mockInterface.actionSpace(),
-    });
-    const plans: PlanningAction[] = [
-      {
-        type: 'Tap',
-        param: {
-          locate: {
-            prompt:
-              '<CONTEXT>favorite fruit rule</CONTEXT><LOCATE_TARGET>orange</LOCATE_TARGET>',
-            promptDisplay: 'orange',
-            context: 'favorite fruit rule',
+          type: 'Tap',
+          param: {
+            locate: {
+              prompt: 'orange',
+              userContext: 'favorite fruit rule',
+            },
           },
         },
-      },
-    ];
+      ];
 
-    const { tasks } = await taskBuilder.build(
-      plans,
-      mockModelRuntime,
-      mockModelRuntime,
-    );
-    const locateTask = tasks[0];
-    await locateTask.executor({
-      task: { timing: {} },
-      uiContext: {
-        shrunkShotToLogicalRatio: 1,
-        deprecatedDpr: 1,
-      },
-    } as any);
+      const { tasks } = await taskBuilder.build(
+        plans,
+        mockModelRuntime,
+        mockModelRuntime,
+      );
+      const locateTask = tasks[0];
+      await locateTask.executor({
+        task: { timing: {} },
+        uiContext: {
+          shrunkShotToLogicalRatio: 1,
+          deprecatedDpr: 1,
+        },
+      } as any);
 
-    expect((plans[0].param as any).locate.description).toBe('orange');
-    expect(locateDump.matchedElement[0].description).toBe('orange');
-  });
+      expect((plans[0].param as any).locate.description).toBe('orange');
+      expect(locateDump.matchedElement[0].description).toBe('orange');
+      expect(matchLocateCache).toHaveBeenCalledWith(
+        '<CONTEXT>\nfavorite fruit rule\n</CONTEXT>\n\n<LOCATE_TARGET>\norange\n</LOCATE_TARGET>',
+      );
+      if (cacheHit) {
+        expect(insightService.locate).not.toHaveBeenCalled();
+        return;
+      }
+      expect(insightService.locate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: 'orange',
+          userContext: 'favorite fruit rule',
+        }),
+        expect.any(Object),
+        mockModelRuntime,
+        undefined,
+      );
+    },
+  );
 
   it('throws when building an executable task for an action outside actionSpace', async () => {
     const mockInterface = new MockInterface([defineActionSleep()]);
@@ -501,4 +625,55 @@ describe('TaskBuilder', () => {
       'ReadState returned brightness: 0\n',
     );
   });
+  it.each([
+    {
+      distanceUnit: 'model-input-image-pixel' as const,
+      distance: 120,
+      expected: 80,
+    },
+    { distanceUnit: 'device-logical' as const, distance: 120, expected: 120 },
+    {
+      distanceUnit: 'model-input-image-pixel' as const,
+      distance: undefined,
+      expected: 100,
+    },
+  ])(
+    'preserves the distance unit and device-unit defaults: %j',
+    async ({ distanceUnit, distance, expected }) => {
+      const call = rs.fn();
+      const action: DeviceAction = {
+        name: 'CustomMove',
+        paramSchema: z.object({
+          distance: getMidsceneDistanceSchema().default(100),
+          duration: z.number().default(500),
+        }),
+        delayBeforeRunner: 0,
+        delayAfterRunner: 0,
+        call,
+      };
+      const builder = new TaskBuilder({
+        getDefaultModelRuntime: () => mockModelRuntime,
+        interfaceInstance: new MockInterface([action]),
+        service: {} as Service,
+        actionSpace: [action],
+      });
+      const { tasks } = await builder.build(
+        [{ type: 'CustomMove', param: { distance } }],
+        mockModelRuntime,
+        mockModelRuntime,
+        { distanceUnit },
+      );
+      await tasks[0].executor({
+        task: { timing: {} },
+        uiContext: {
+          shotSize: { width: 600, height: 1200 },
+          shrunkShotToLogicalRatio: 1.5,
+        },
+      } as any);
+      expect(call.mock.calls[0][0]).toEqual({
+        distance: expected,
+        duration: 500,
+      });
+    },
+  );
 });

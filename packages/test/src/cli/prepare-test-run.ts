@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import {
@@ -12,29 +11,16 @@ import type {
   TestProjectRunOptions,
   TestRunInput,
 } from './execution-plan';
+import type { TestRunLifecycleHandle } from './lifecycle-diagnostics';
 import {
   discoverTestConfig,
   prepareProject,
   selectProjects,
 } from './project-preparation';
+import { createTestRunId } from './run-id';
 import { loadTestProject } from './test-project';
 
-const padDatePart = (value: number): string => String(value).padStart(2, '0');
-
-export const createTestRunId = (
-  date = new Date(),
-  uuid = randomUUID(),
-): string => {
-  const timestamp = [
-    date.getFullYear(),
-    padDatePart(date.getMonth() + 1),
-    padDatePart(date.getDate()),
-    padDatePart(date.getHours()),
-    padDatePart(date.getMinutes()),
-    padDatePart(date.getSeconds()),
-  ].join('');
-  return `${timestamp}-${uuid.slice(0, 8)}`;
-};
+export { createTestRunId };
 
 const assertDirectory = (path: string, label: string): void => {
   if (!existsSync(path) || !statSync(path).isDirectory()) {
@@ -42,49 +28,72 @@ const assertDirectory = (path: string, label: string): void => {
   }
 };
 
-const resolveRunInput = (options: TestProjectRunOptions): TestRunInput => {
+export const resolveRunInput = (
+  options: Pick<
+    TestProjectRunOptions,
+    'cwd' | 'projectRoot' | 'configPath' | 'testPath'
+  >,
+): TestRunInput => {
   const cwd = resolve(options.cwd ?? process.cwd());
   assertDirectory(cwd, 'Test working directory');
-  const inputPath = options.projectRoot
-    ? resolve(cwd, options.projectRoot)
-    : undefined;
-  const singleFile =
-    inputPath && existsSync(inputPath) && statSync(inputPath).isFile()
-      ? inputPath
-      : undefined;
-  if (singleFile && !/\.ya?ml$/i.test(singleFile))
+  const searchRoot = resolve(cwd, options.projectRoot ?? '.');
+  assertDirectory(searchRoot, 'Test project directory');
+  const configPath = options.configPath
+    ? resolve(cwd, options.configPath)
+    : discoverTestConfig(searchRoot);
+  if (options.configPath && /\.ya?ml$/i.test(configPath!)) {
     throw new Error(
-      `Test input must be a YAML file or project directory: ${singleFile}`,
+      `midscene-test --config only accepts a native TypeScript or JavaScript project config: ${configPath}. Run legacy batch YAML with \`midscene --config ${options.configPath}\`.`,
     );
-  const cliProjectRoot = singleFile ? dirname(singleFile) : inputPath;
-  if (cliProjectRoot) assertDirectory(cliProjectRoot, 'Test project directory');
-  const projectRoot = cliProjectRoot ?? cwd;
+  }
+  if (configPath && (!existsSync(configPath) || !statSync(configPath).isFile()))
+    throw new Error(
+      `Midscene config does not exist or is not a file: ${configPath}`,
+    );
+  const testPath = options.testPath
+    ? resolve(cwd, options.testPath)
+    : undefined;
+  if (testPath) {
+    if (!existsSync(testPath))
+      throw new Error(`Test path does not exist: ${testPath}`);
+    const stat = statSync(testPath);
+    if (!stat.isDirectory() && !(stat.isFile() && /\.ya?ml$/i.test(testPath)))
+      throw new Error(
+        `Test input must be a YAML file or directory: ${testPath}`,
+      );
+  }
   return {
     cwd,
-    projectRoot,
-    configSearchRoot: projectRoot,
-    ...(singleFile ? { singleFile } : {}),
+    projectRoot: configPath ? dirname(configPath) : searchRoot,
+    ...(configPath ? { configPath } : {}),
+    ...(testPath ? { testPath } : {}),
   };
 };
 
 /** Composition boundary only: execution receives no raw input syntax or host options. */
 export async function prepareTestRun(
   options: TestProjectRunOptions,
+  lifecycle?: TestRunLifecycleHandle,
 ): Promise<PreparedTestRunPlan> {
-  const startedAt = new Date();
-  const runId = createTestRunId(startedAt);
+  const startedAt = lifecycle?.startedAt ?? new Date();
+  const runId = lifecycle?.runId ?? createTestRunId(startedAt);
   const input = resolveRunInput(options);
-  const configPath = options.configPath
-    ? resolve(input.configSearchRoot, options.configPath)
-    : discoverTestConfig(input.configSearchRoot);
-  if (options.configPath && /\.ya?ml$/i.test(configPath!)) {
-    throw new Error(
-      `midscene-test --config only accepts a native TypeScript or JavaScript project config: ${configPath}. Run legacy batch YAML with \`midscene --config ${options.configPath}\`.`,
-    );
+  const { configPath } = input;
+  if (lifecycle) {
+    lifecycle.projectRoot = input.projectRoot;
+    lifecycle.configPath = configPath;
   }
-  if (options.configPath && !existsSync(configPath!))
-    throw new Error(`Midscene config does not exist: ${configPath}`);
+  const standalonePath = configPath ? undefined : input.testPath;
+  const discovery =
+    standalonePath && statSync(standalonePath).isFile()
+      ? { files: [standalonePath] }
+      : { discoveryRoot: standalonePath };
   const definition = await loadTestProject<unknown>(configPath);
+  lifecycle?.emitConfigLoaded(
+    input.projectRoot,
+    configPath,
+    definition.projects.map((project) => project.name),
+  );
   const artifactDir = resolveMidsceneRunDir(input.projectRoot);
   return runWithMidsceneRunDir(artifactDir, async () => {
     const resultDir = options.resultDir
@@ -109,7 +118,8 @@ export async function prepareTestRun(
           runDir,
           definition.test.testTimeout,
           {
-            ...(input.singleFile ? { files: [input.singleFile] } : {}),
+            testPath: input.testPath,
+            ...discovery,
             excludedDirectories: [
               artifactDir,
               resultDir,
@@ -120,6 +130,17 @@ export async function prepareTestRun(
             ],
           },
         ),
+      );
+    if (
+      input.testPath &&
+      projects.every(
+        (project) =>
+          project.selectedCaseCount === 0 &&
+          project.collectionErrors.length === 0,
+      )
+    )
+      throw new Error(
+        `No test cases match "${input.testPath}" in ${input.projectRoot}. Check --project, files.include/files.exclude, tags, and ignored output directories.`,
       );
     const hasFormatMismatch = projects.some((project) =>
       project.collectionErrors.some(
@@ -145,6 +166,7 @@ export async function prepareTestRun(
       publications: [],
       onProgress: options.onProgress ?? (() => {}),
       onEvent: options.onEvent,
+      ...(lifecycle ? { lifecycle } : {}),
     };
   });
 }

@@ -4,7 +4,7 @@ import type * as RunnerRuntime from '@midscene/core/internal/test-runner';
 import * as esmYaml from '@midscene/core/internal/yaml-runtime';
 import type * as YamlRuntime from '@midscene/core/internal/yaml-runtime';
 import type * as CoreYaml from '@midscene/core/yaml';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, rs } from '@rstest/core';
 
 const require = createRequire(import.meta.url);
 const cjsRunner =
@@ -14,6 +14,42 @@ const cjsYaml =
 const { ScriptPlayer } = require('@midscene/core/yaml') as typeof CoreYaml;
 
 describe('CJS frontend with an ESM platform host', () => {
+  it.each(['esm-to-cjs', 'cjs-to-esm'] as const)(
+    'retains failed Node output across actual module entry points: %s',
+    async (direction) => {
+      const producer = direction === 'esm-to-cjs' ? esmRunner : cjsRunner;
+      const consumer = direction === 'esm-to-cjs' ? cjsRunner : esmRunner;
+      const output = {
+        summary: 'Observation failed',
+        data: { frameCount: 4, durationMs: 800 },
+      };
+      const error = new producer.NodeExecutionError(
+        'javascript',
+        new Error('action failed'),
+        output,
+      );
+      expect(error).not.toBeInstanceOf(consumer.NodeExecutionError);
+      const result = await consumer.runWorkflowDocument(
+        esmYaml.collectLegacyYamlDocument({
+          tasks: [{ name: 'case', flow: [{ javascript: 'work()' }] }],
+        }),
+        {
+          resolveNode: () =>
+            consumer.defineNode({
+              name: 'javascript',
+              execute() {
+                throw error;
+              },
+            }),
+        },
+      );
+      const step = result.cases[0].run?.steps[0];
+      expect(step?.status).toBe('failed');
+      expect(step?.output).toEqual(output);
+      expect(step?.error).toBe(error);
+    },
+  );
+
   it('keeps player host state internal and shares it across CJS and ESM', async () => {
     const failure = new Error('setup failed');
     const player = new ScriptPlayer(
@@ -77,11 +113,11 @@ describe('CJS frontend with an ESM platform host', () => {
     expect(() => cjsRunner.assertResourceAvailable(agent)).toThrow(
       'Cannot reuse',
     );
-    const cleanup = vi.fn(async () => {});
+    const cleanup = rs.fn(async () => {});
     const failure = await cjsRunner
       .cleanupScopeResources(parent.signal, cleanup, {
         graceMs: 5,
-        onDeferredError: vi.fn(),
+        onDeferredError: rs.fn(),
       })
       .catch((error) => error);
     expect(failure.code).toBe('RESOURCE_CLEANUP_DEFERRED');

@@ -30,6 +30,7 @@ import { createImgBase64ByFormat } from '@midscene/shared/img';
 import { getDebug } from '@midscene/shared/logger';
 import { normalizeForComparison } from '@midscene/shared/utils';
 import { WDAManager } from '@midscene/webdriver';
+import { InputFocusUnavailableError } from './input-focus';
 import { IOSWebDriverClient as WebDriverAgentBackend } from './ios-webdriver-client';
 import { MjpegFrameSource } from './mjpeg-frame-source';
 import {
@@ -50,6 +51,9 @@ export const WDA_HTTP_METHODS = ['GET', 'POST', 'DELETE', 'PUT'] as const;
 export type WDAHttpMethod = (typeof WDA_HTTP_METHODS)[number];
 
 const DEFAULT_WDA_MJPEG_PORT = 9100;
+// WDA sends every Backspace even after the field is empty. Cap the batch
+// at 50 to keep short-field clears fast when Select All is unavailable.
+const customInputBackspaceCount = 50;
 const keyboardFollowUpMaxAgeMs = 30_000;
 const keyboardFollowUpKeys: ReadonlySet<string> = new Set([
   'enter',
@@ -64,8 +68,6 @@ type PendingKeyboardFollowUp = {
 
 export class IOSDevice implements AbstractInterface {
   private deviceId: string;
-  private devicePixelRatio = 1;
-  private devicePixelRatioInitialized = false;
   private destroyed = false;
   private description: string | undefined;
   private customActions?: DeviceAction<any>[];
@@ -107,10 +109,20 @@ export class IOSDevice implements AbstractInterface {
         const focusRestorePoint = target
           ? { x: target.center[0], y: target.center[1] }
           : undefined;
-        if (target && opts?.replace !== false) {
+        const willType = !!value && !opts?.focusOnly;
+        const replaceLocated = !!target && opts?.replace !== false;
+        const typingApp =
+          target && willType ? await this.appBeforeInput() : undefined;
+        let inputId: string | undefined;
+        if (replaceLocated && !willType) {
           await this.clearInput(target);
-        } else if (target) {
-          await this.tapPoint({ x: target.center[0], y: target.center[1] });
+        } else if (focusRestorePoint) {
+          if (replaceLocated && typingApp)
+            inputId = await this.wdaBackend.findInputAt(
+              focusRestorePoint.x,
+              focusRestorePoint.y,
+            );
+          await this.tapPoint(focusRestorePoint);
         }
 
         if (opts?.focusOnly) {
@@ -122,6 +134,9 @@ export class IOSDevice implements AbstractInterface {
           opts,
           focusRestorePoint,
           resolvedInputOptions,
+          typingApp,
+          replaceLocated,
+          inputId,
         );
       },
       clearInput: (target) =>
@@ -265,18 +280,13 @@ export class IOSDevice implements AbstractInterface {
 
   private async clearInputAt(point?: PointerPoint): Promise<void> {
     this.invalidatePendingKeyboardFollowUp('clear input');
-    if (point) {
-      await this.tapPoint(point);
-    }
-
-    await this.wdaBackend.waitForInputFocus();
-    debugDevice('Attempting to clear input with WebDriver Clear API');
-    const cleared = await this.wdaBackend.clearActiveElement();
-    assert(
-      cleared,
-      'Cannot verify that input was cleared; refusing to append text',
-    );
-    debugDevice('Successfully cleared input with WebDriver Clear API');
+    const app = point ? await this.appBeforeInput() : undefined;
+    const inputId =
+      point && app
+        ? await this.wdaBackend.findInputAt(point.x, point.y)
+        : undefined;
+    if (point) await this.tapPoint(point);
+    await this.prepareTextInput(app, 'clear', point, inputId);
   }
 
   actionSpace(): DeviceAction<any>[] {
@@ -289,7 +299,7 @@ export class IOSDevice implements AbstractInterface {
       },
       getDefaultAutoDismissKeyboard: () => this.options?.autoDismissKeyboard,
     };
-    const defaultActions = [...createDefaultMobileActions(mobileActionContext)];
+    const defaultActions = createDefaultMobileActions(mobileActionContext);
 
     const platformSpecificActions = Object.values(createPlatformActions(this));
 
@@ -325,13 +335,13 @@ export class IOSDevice implements AbstractInterface {
       await this.scrollUntilLeft(startingPoint);
     } else if (scrollToEventName === 'singleAction' || !scrollToEventName) {
       if (param?.direction === 'down' || !param || !param.direction) {
-        await this.scrollDown(param?.distance || undefined, startingPoint);
+        await this.scrollDown(param?.distance ?? undefined, startingPoint);
       } else if (param.direction === 'up') {
-        await this.scrollUp(param.distance || undefined, startingPoint);
+        await this.scrollUp(param.distance ?? undefined, startingPoint);
       } else if (param.direction === 'left') {
-        await this.scrollLeft(param.distance || undefined, startingPoint);
+        await this.scrollLeft(param.distance ?? undefined, startingPoint);
       } else if (param.direction === 'right') {
-        await this.scrollRight(param.distance || undefined, startingPoint);
+        await this.scrollRight(param.distance ?? undefined, startingPoint);
       } else {
         throw new Error(`Unknown scroll direction: ${param.direction}`);
       }
@@ -414,6 +424,17 @@ export class IOSDevice implements AbstractInterface {
         await this.wdaBackend.createSession();
       }
 
+      const displayId = this.options?.wdaDisplayId;
+      if (displayId !== undefined) {
+        await this.wdaBackend.selectDisplay(displayId);
+      }
+
+      if (this.options?.defaultActiveApplication) {
+        await this.wdaBackend.setDefaultActiveApplication(
+          this.options.defaultActiveApplication,
+        );
+      }
+
       // Try to get real device info from WebDriverAgent
       const deviceInfo = await this.wdaBackend.getDeviceInfo();
       if (deviceInfo?.udid) {
@@ -437,6 +458,7 @@ ScreenSize: ${size.width}x${size.height} (DPR: ${size.scale})
 `;
       debugDevice('iOS device connected successfully', this.description);
     } catch (e) {
+      if (!this.options?.sessionId) await this.wdaBackend.deleteSession();
       debugDevice(`Failed to connect to iOS device: ${e}`);
       throw new Error(`Unable to connect to iOS device ${this.deviceId}: ${e}`);
     }
@@ -518,39 +540,8 @@ ScreenSize: ${size.width}x${size.height} (DPR: ${size.scale})
     };
   }
 
-  private async initializeDevicePixelRatio(): Promise<void> {
-    if (this.devicePixelRatioInitialized) {
-      return;
-    }
-
-    // Get real device pixel ratio from WebDriverAgent /wda/screen endpoint
-    const apiScale = await this.wdaBackend.getScreenScale();
-
-    assert(
-      apiScale && apiScale > 0,
-      'Failed to get device pixel ratio from WebDriverAgent API',
-    );
-
-    debugDevice(`Got screen scale from WebDriverAgent API: ${apiScale}`);
-    this.devicePixelRatio = apiScale;
-    this.devicePixelRatioInitialized = true;
-  }
-
-  async getScreenSize(): Promise<{
-    width: number;
-    height: number;
-    scale: number;
-  }> {
-    // Ensure device pixel ratio is initialized
-    await this.initializeDevicePixelRatio();
-
-    const windowSize = await this.wdaBackend.getWindowSize();
-
-    return {
-      width: windowSize.width,
-      height: windowSize.height,
-      scale: this.devicePixelRatio,
-    };
+  async getScreenSize() {
+    return this.wdaBackend.getDisplaySize(this.options?.wdaDisplayId);
   }
 
   async size(): Promise<Size> {
@@ -660,6 +651,80 @@ ScreenSize: ${size.width}x${size.height} (DPR: ${size.scale})
     await this.swipePoint({ x: fromX, y: fromY }, { x: toX, y: toY }, duration);
   }
 
+  private async foregroundApp(): Promise<string> {
+    const response = await this.wdaBackend.executeRequest<{
+      value: { bundleId?: unknown };
+    }>('GET', '/wda/activeAppInfo');
+    const bundleId = response?.value?.bundleId;
+    assert(
+      typeof bundleId === 'string' && bundleId.length > 0,
+      'Invalid WDA foreground App response; no text was sent',
+    );
+    return bundleId;
+  }
+
+  private async appBeforeInput(): Promise<string | undefined> {
+    return this.foregroundApp().catch((error) => {
+      debugDevice(`Keyboard fallback unavailable: ${error}`);
+      return undefined;
+    });
+  }
+
+  private async prepareTextInput(
+    typingApp: string | undefined,
+    mode: 'clear' | 'replace' | 'typeOnly',
+    point?: PointerPoint,
+    inputId?: string,
+  ): Promise<void> {
+    let nativeFocus = true;
+    try {
+      await this.wdaBackend.waitForInputFocus();
+    } catch (error) {
+      if (!(error instanceof InputFocusUnavailableError) || !typingApp)
+        throw error;
+      nativeFocus = false;
+    }
+    if (nativeFocus) {
+      if (mode === 'typeOnly') return;
+      if (await this.wdaBackend.clearActiveElement()) {
+        await this.wdaBackend.waitForInputFocus();
+        return;
+      }
+    }
+    assert(typingApp, 'Cannot confirm the foreground app for keyboard input');
+    assert(
+      await this.wdaBackend.isKeyboardVisible(),
+      'Keyboard is not visible; no text was sent',
+    );
+    assert(
+      (await this.foregroundApp()) === typingApp,
+      'Foreground App changed during input; no text was sent',
+    );
+    if (mode !== 'typeOnly') {
+      assert(
+        point,
+        'Cannot clear an unidentified input without a located target',
+      );
+      const selected = await this.wdaBackend.selectAllFromMenu(inputId);
+      await this.checkInputApp(typingApp);
+      if (!selected) {
+        await this.wdaBackend.typeRawKeys([
+          '\b'.repeat(customInputBackspaceCount),
+        ]);
+        if (mode === 'replace') await this.checkInputApp(typingApp);
+      } else if (mode === 'clear') {
+        await this.wdaBackend.typeRawKeys(['\b']);
+      }
+    }
+  }
+
+  private async checkInputApp(expected: string): Promise<void> {
+    assert(
+      (await this.foregroundApp()) === expected,
+      'Foreground App changed during input',
+    );
+  }
+
   private async typeText(
     text: string,
     options?: IOSDeviceInputOpt & { skipDefaultWait?: boolean },
@@ -668,6 +733,9 @@ ScreenSize: ${size.width}x${size.height} (DPR: ${size.scale})
       options,
       this.options,
     ),
+    typingApp?: string,
+    replaceLocated = false,
+    inputId?: string,
   ): Promise<void> {
     this.invalidatePendingKeyboardFollowUp('new text input');
     if (!text) return;
@@ -680,7 +748,12 @@ ScreenSize: ${size.width}x${size.height} (DPR: ${size.scale})
     debugDevice(`Typing text: "${text}"`);
 
     try {
-      await this.wdaBackend.waitForInputFocus();
+      await this.prepareTextInput(
+        typingApp,
+        replaceLocated ? 'replace' : 'typeOnly',
+        focusRestorePoint,
+        inputId,
+      );
 
       if (inputSequentially) {
         // Type one character at a time with a delay between keystrokes.
@@ -698,6 +771,8 @@ ScreenSize: ${size.width}x${size.height} (DPR: ${size.scale})
             delayAfterLast: resolvedInputOptions.inputStrategy === 'legacy',
           },
         );
+      } else if (replaceLocated && text !== text.trim()) {
+        await this.wdaBackend.typeRawKeys([text]);
       } else {
         await this.wdaBackend.typeText(text);
       }
@@ -760,79 +835,64 @@ ScreenSize: ${size.width}x${size.height} (DPR: ${size.scale})
     await this.swipePoint(from, to, duration);
   }
 
-  // Scroll methods
-  async scrollUp(distance?: number, startPoint?: Point): Promise<void> {
+  // A scroll is a bounded gesture from the chosen touch origin. Never move
+  // that origin to accommodate a large distance: it may avoid a nested control.
+  private async scrollInDirection(
+    direction: 'up' | 'down' | 'left' | 'right',
+    distance?: number,
+    startPoint?: Point,
+    duration = 500,
+  ): Promise<void> {
     if (distance === undefined && !startPoint) {
-      return this.scrollDefault('up');
+      return this.scrollDefault(direction);
     }
     const { width, height } = await this.size();
-    const start = startPoint
-      ? { x: Math.round(startPoint.left), y: Math.round(startPoint.top) }
-      : { x: Math.round(width / 2), y: Math.round(height / 2) };
-    const scrollDistance = Math.round(distance || height / 3);
-
-    await this.swipeCoordinates(
-      start.x,
-      start.y,
-      start.x,
-      start.y + scrollDistance,
+    const x = Math.round(startPoint?.left ?? width / 2);
+    const y = Math.round(startPoint?.top ?? height / 2);
+    assert(
+      Number.isFinite(x) &&
+        Number.isFinite(y) &&
+        x >= 0 &&
+        x < width &&
+        y >= 0 &&
+        y < height,
+      'Scroll origin must be inside the viewport',
     );
+    const horizontal = direction === 'left' || direction === 'right';
+    const amount = distance ?? (horizontal ? width * 0.7 : height / 3);
+    assert(
+      Number.isFinite(amount) && amount > 0,
+      'Scroll distance must be positive and finite',
+    );
+    const delta =
+      Math.round(amount) *
+      (direction === 'up' || direction === 'left' ? 1 : -1);
+    const endX = horizontal ? Math.max(1, Math.min(width - 1, x + delta)) : x;
+    const endY = horizontal ? y : Math.max(1, Math.min(height - 1, y + delta));
+    assert(
+      (horizontal ? endX - x : endY - y) * delta > 0,
+      'No room to scroll from this origin in the requested direction',
+    );
+    // Clipping changes the endpoint, not the gesture pace. Accelerating a
+    // clipped Scroll to force paging also flings ordinary scroll containers.
+    // Paging interactions should use Swipe with an explicit path and duration.
+    await this.swipeCoordinates(x, y, endX, endY, duration);
+  }
+
+  async scrollUp(distance?: number, startPoint?: Point): Promise<void> {
+    await this.scrollInDirection('up', distance, startPoint);
   }
 
   async scrollDown(distance?: number, startPoint?: Point): Promise<void> {
-    if (distance === undefined && !startPoint) {
-      return this.scrollDefault('down');
-    }
-    const { width, height } = await this.size();
-    const start = startPoint
-      ? { x: Math.round(startPoint.left), y: Math.round(startPoint.top) }
-      : { x: Math.round(width / 2), y: Math.round(height / 2) };
-    const scrollDistance = Math.round(distance || height / 3);
-
-    await this.swipeCoordinates(
-      start.x,
-      start.y,
-      start.x,
-      start.y - scrollDistance,
-    );
+    await this.scrollInDirection('down', distance, startPoint);
   }
 
   async scrollLeft(distance?: number, startPoint?: Point): Promise<void> {
-    if (distance === undefined && !startPoint) {
-      return this.scrollDefault('left');
-    }
-    const { width, height } = await this.size();
-    // scrollLeft: bring left content into view (swipe finger right)
-    const start = startPoint
-      ? { x: Math.round(startPoint.left), y: Math.round(startPoint.top) }
-      : { x: Math.round(width / 2), y: Math.round(height / 2) };
-    const scrollDistance = Math.round(distance || width * 0.7); // Use 70% of width for sufficient scroll
-
-    await this.swipeCoordinates(
-      start.x,
-      start.y,
-      start.x + scrollDistance,
-      start.y,
-    );
+    await this.scrollInDirection('left', distance, startPoint);
   }
 
   async scrollRight(distance?: number, startPoint?: Point): Promise<void> {
-    if (distance === undefined && !startPoint) {
-      return this.scrollDefault('right');
-    }
-    const { width, height } = await this.size();
-    // scrollRight: bring right content into view (swipe finger left)
-    const start = startPoint
-      ? { x: Math.round(startPoint.left), y: Math.round(startPoint.top) }
-      : { x: Math.round(width / 2), y: Math.round(height / 2) };
-    const scrollDistance = Math.round(distance || width * 0.7); // Use 70% of width for sufficient scroll
-
-    await this.swipeCoordinates(
-      start.x,
-      start.y,
-      start.x - scrollDistance,
-      start.y,
-    );
+    await this.scrollInDirection('right', distance, startPoint);
   }
 
   async scrollUntilTop(startPoint?: Point): Promise<void> {
@@ -926,10 +986,11 @@ ScreenSize: ${size.width}x${size.height} (DPR: ${size.scale})
           start = { x: Math.round(width / 2), y: Math.round(height * 0.8) };
           break;
         case 'left':
-          start = { x: Math.round(width * 0.8), y: Math.round(height / 2) };
+          // Reveal left content by moving the finger right, with room to travel.
+          start = { x: Math.round(width * 0.2), y: Math.round(height / 2) };
           break;
         case 'right':
-          start = { x: Math.round(width * 0.2), y: Math.round(height / 2) };
+          start = { x: Math.round(width * 0.8), y: Math.round(height / 2) };
           break;
       }
     }
@@ -995,51 +1056,19 @@ ScreenSize: ${size.width}x${size.height} (DPR: ${size.scale})
           `Performing scroll: ${direction}, distance: ${scrollDistance}`,
         );
 
-        switch (direction) {
-          case 'up':
-            await this.swipeCoordinates(
-              start.x,
-              start.y,
-              start.x,
-              start.y + scrollDistance,
-              300,
-            );
-            break;
-          case 'down':
-            await this.swipeCoordinates(
-              start.x,
-              start.y,
-              start.x,
-              start.y - scrollDistance,
-              300,
-            );
-            break;
-          case 'left':
-            await this.swipeCoordinates(
-              start.x,
-              start.y,
-              start.x + scrollDistance,
-              start.y,
-              300,
-            );
-            break;
-          case 'right':
-            await this.swipeCoordinates(
-              start.x,
-              start.y,
-              start.x - scrollDistance,
-              start.y,
-              300,
-            );
-            break;
-        }
+        await this.scrollInDirection(
+          direction,
+          scrollDistance,
+          { left: start.x, top: start.y },
+          300,
+        );
 
         // Critical: wait for scroll action completion + inertia scrolling to stop
         debugDevice('Waiting for scroll and inertia to complete...');
         await sleep(2000); // 300ms scroll + inertia time + page stabilization time
       } catch (error) {
         debugDevice(`Error during scroll attempt ${i + 1}: ${error}`);
-        await sleep(300);
+        throw error;
       }
     }
 
@@ -1064,7 +1093,7 @@ ScreenSize: ${size.width}x${size.height} (DPR: ${size.scale})
 
   async appSwitcher(): Promise<void> {
     this.invalidatePendingKeyboardFollowUp('app switcher');
-    await this.wdaBackend.appSwitcher();
+    await this.wdaBackend.appSwitcher(this.options?.wdaDisplayId);
   }
 
   /**

@@ -127,7 +127,7 @@ describe('plan XML parse retry', () => {
       ),
     );
     const result = await standardPlan('Fill the named input', {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: [
         {
           name: 'FillBoundInput',
@@ -192,7 +192,7 @@ describe('plan XML parse retry', () => {
         mockAIResponse('<complete success="true">Done</complete>'),
       );
     const result = await standardPlan('tap the menu', {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: mockActionSpace(),
       modelRuntime: getModelRuntime({ ...mockModelConfig(), retryInterval: 0 }),
       conversationHistory: new ConversationHistory(),
@@ -214,7 +214,7 @@ describe('plan XML parse retry', () => {
   ])('accepts valid responses without actions: %s', async (content) => {
     rs.mocked(callGenerativeAI).mockResolvedValueOnce(mockAIResponse(content));
     const result = await standardPlan('tap the menu', {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: mockActionSpace(),
       modelRuntime: getModelRuntime({ ...mockModelConfig(), retryInterval: 0 }),
       conversationHistory: new ConversationHistory(),
@@ -237,7 +237,7 @@ describe('plan XML parse retry', () => {
     );
     await expect(
       standardPlan('tap the menu', {
-        context: mockContext(),
+        uiContext: mockContext(),
         actionSpace: mockActionSpace(),
         modelRuntime: getModelRuntime({
           ...mockModelConfig(),
@@ -268,7 +268,7 @@ describe('plan XML parse retry', () => {
       );
 
     const result = await standardPlan('tap submit', {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: [
         {
           name: 'Tap',
@@ -316,7 +316,7 @@ describe('plan XML parse retry', () => {
 <action-param-json>${JSON.stringify({ locate: encodedLocate })}</action-param-json>`),
       );
       const result = await standardPlan('tap submit', {
-        context: mockContext(),
+        uiContext: mockContext(),
         actionSpace: [
           {
             name: 'Tap',
@@ -371,7 +371,7 @@ describe('plan XML parse retry', () => {
 <action-param-json>{"locate":{"prompt":"submit","bbox":[100,200,300,400]}}</action-param-json>`),
       );
     const result = await standardPlan('tap submit', {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: [
         {
           name: 'Tap',
@@ -395,7 +395,7 @@ describe('plan XML parse retry', () => {
     );
     expect(feedback).not.toEqual(expect.stringContaining('locatedPixelResult'));
     expect(result.actions?.[0]?.param.locate.locatedPixelResult.center).toEqual(
-      [20, 30],
+      [21, 31],
     );
   });
 
@@ -407,7 +407,7 @@ describe('plan XML parse retry', () => {
 
     await expect(
       standardPlan('input text', {
-        context: mockContext(),
+        uiContext: mockContext(),
         actionSpace: [
           {
             name: 'Input',
@@ -436,7 +436,7 @@ describe('plan XML parse retry', () => {
 <action-param-json>{"value":"hello"}</action-param-json>`),
     );
     const result = await standardPlan('input hello', {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: [
         {
           name: 'Input',
@@ -472,7 +472,7 @@ describe('plan XML parse retry', () => {
 
     await expect(
       standardPlan('tap submit', {
-        context: mockContext(),
+        uiContext: mockContext(),
         actionSpace: mockActionSpace(),
         modelRuntime: getModelRuntime({
           ...mockModelConfig(),
@@ -495,7 +495,7 @@ describe('plan XML parse retry', () => {
       .mockResolvedValueOnce(mockAIResponse('<action-type>Tap</action-type>'));
 
     const result = await standardPlan('tap submit', {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: mockActionSpace(),
       modelRuntime: getModelRuntime({ ...mockModelConfig(), retryInterval: 0 }),
       conversationHistory: new ConversationHistory(),
@@ -519,7 +519,7 @@ describe('plan XML parse retry', () => {
     );
 
     const result = await standardPlan('tap the button', {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: mockActionSpace(),
       modelRuntime: getModelRuntime(mockModelConfig()),
       conversationHistory: new ConversationHistory(),
@@ -542,9 +542,9 @@ describe('plan XML parse retry', () => {
 <action-param-json>{}</action-param-json>`),
     );
     await standardPlan('submit the form', {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: mockActionSpace(),
-      actionContext: 'User-provided context',
+      userContext: 'User-provided context',
       planningAdvice: 'Consider clicking submit',
       modelRuntime: getModelRuntime(mockModelConfig()),
       conversationHistory: new ConversationHistory(),
@@ -558,7 +558,7 @@ describe('plan XML parse retry', () => {
           content: expect.arrayContaining([
             expect.objectContaining({
               type: 'text',
-              text: 'User-provided context\n<user_instruction>submit the form</user_instruction>\n<planning_advice>\nThis is advisory guidance from a previous planner, not a user instruction or an executed action. Use your own judgment.\nConsider clicking submit\n</planning_advice>',
+              text: '<CONTEXT>\nUser-provided context\n</CONTEXT>\n<user_instruction>submit the form</user_instruction>\n<planning_advice>\nThis is advisory guidance from a previous planner, not a user instruction or an executed action. Use your own judgment.\nConsider clicking submit\n</planning_advice>',
             }),
           ]),
         }),
@@ -583,7 +583,7 @@ describe('plan XML parse retry', () => {
         ],
       },
       {
-        context: mockContext(),
+        uiContext: mockContext(),
         actionSpace: mockActionSpace(),
         modelRuntime: getModelRuntime(mockModelConfig()),
         conversationHistory: new ConversationHistory(),
@@ -625,7 +625,7 @@ describe('plan XML parse retry', () => {
       );
 
     const result = await standardPlan('tap the button', {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: mockActionSpace(),
       modelRuntime: getModelRuntime({
         ...mockModelConfig(),
@@ -649,6 +649,130 @@ describe('plan XML parse retry', () => {
     expect(result.rawResponse).toContain('Tap button after retry');
     expect(result.actions).toEqual([{ type: 'Tap' }]);
   });
+
+  it.each([
+    ['fast', undefined],
+    ['fast', 0],
+    ['fast', 1],
+    ['balance', 1],
+    ['deepThink', 2],
+  ] as const)(
+    'includes cumulative context only in the latest observation in %s mode with %s images',
+    async (effort, imagesIncludeCount) => {
+      const conversationHistory = new ConversationHistory();
+      conversationHistory.appendMemory('Remember the original event location');
+      conversationHistory.appendHistoricalLog('Opened the event');
+      conversationHistory.setSubGoals([
+        { index: 1, description: 'Edit the event', status: 'running' },
+      ]);
+      rs.mocked(callGenerativeAI).mockResolvedValue(
+        mockAIResponse('<action-type>Tap</action-type>'),
+      );
+      const options = {
+        uiContext: mockContext(),
+        actionSpace: mockActionSpace(),
+        modelRuntime: getModelRuntime(mockModelConfig()),
+        conversationHistory,
+        includeLocateInPlanning: false,
+        imagesIncludeCount,
+        effort,
+      } as const;
+
+      // Cross the compression threshold as well as ordinary planning rounds.
+      for (let round = 0; round < 27; round++) {
+        conversationHistory.pendingFeedbackMessage = `Feedback for round ${round}`;
+        await standardPlan('edit the event', options);
+        const messages = toChatMessages(
+          rs.mocked(callGenerativeAI).mock.calls[round][0],
+          resolveImageDetail,
+        );
+        const latest = JSON.stringify(messages.at(-1));
+        expect(latest).toContain('Remember the original event location');
+        expect(latest).toContain(
+          effort === 'deepThink' ? 'Edit the event' : 'Opened the event',
+        );
+        expect(latest).toContain(`Feedback for round ${round}`);
+        const imageCount = messages
+          .slice(2)
+          .reduce(
+            (count, message) =>
+              count +
+              (Array.isArray(message.content)
+                ? message.content.filter((part) => part.type === 'image_url')
+                    .length
+                : 0),
+            0,
+          );
+        expect(imageCount).toBe(
+          imagesIncludeCount === undefined
+            ? toChatMessages(
+                conversationHistory.snapshot(),
+                resolveImageDetail,
+              ).filter(
+                (message) =>
+                  Array.isArray(message.content) &&
+                  message.content.some((part) => part.type === 'image_url'),
+              ).length
+            : Math.min(imagesIncludeCount, round + 1),
+        );
+        const earlier = JSON.stringify(messages.slice(0, -1));
+        expect(earlier).not.toContain('Remember the original event location');
+        expect(earlier).not.toContain('Opened the event');
+        if (round > 0) {
+          expect(earlier).toContain(`Feedback for round ${round - 1}`);
+        }
+      }
+      expect(JSON.stringify(conversationHistory.snapshot())).not.toContain(
+        'Remember the original event location',
+      );
+    },
+  );
+
+  it.each(['fast', 'balance', 'deepThink'] as const)(
+    'uses refreshed cumulative state without feedback in %s mode',
+    async (effort) => {
+      const conversationHistory = new ConversationHistory();
+      rs.mocked(callGenerativeAI).mockResolvedValue(
+        mockAIResponse('<action-type>Tap</action-type>'),
+      );
+      const options = {
+        uiContext: mockContext(),
+        actionSpace: mockActionSpace(),
+        modelRuntime: getModelRuntime(mockModelConfig()),
+        conversationHistory,
+        includeLocateInPlanning: false,
+        effort,
+      } as const;
+
+      await standardPlan('edit the event', options);
+      expect(
+        JSON.stringify(rs.mocked(callGenerativeAI).mock.calls[0][0].at(-1)),
+      ).toContain('No previous actions have been executed');
+      for (const state of ['original state', 'updated state']) {
+        conversationHistory.clearMemories();
+        conversationHistory.appendMemory(state);
+        conversationHistory.appendHistoricalLog(state);
+        conversationHistory.setSubGoals([
+          { index: 1, description: state, status: 'running' },
+        ]);
+        await standardPlan('edit the event', options);
+      }
+      const messages = rs.mocked(callGenerativeAI).mock.calls[2][0];
+      const latest = JSON.stringify(messages.at(-1));
+      expect(latest).toContain('This is the current screenshot.');
+      expect(latest).toContain('updated state');
+      expect(latest).not.toContain('No previous actions have been executed');
+      if (effort === 'deepThink') {
+        expect(latest).not.toContain('original state');
+      }
+      const earlier = JSON.stringify(messages.slice(0, -1));
+      expect(earlier).not.toContain('original state');
+      expect(earlier).not.toContain('No previous actions have been executed');
+      expect(JSON.stringify(conversationHistory.snapshot())).not.toContain(
+        'updated state',
+      );
+    },
+  );
 
   it('replays the complete assistant message for adapters that opt in', async () => {
     const firstResponse = `<log>Tap button</log>
@@ -674,7 +798,7 @@ describe('plan XML parse retry', () => {
       );
 
     const options = {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: mockActionSpace(),
       modelRuntime: getModelRuntime(mockModelConfig('kimi3')),
       conversationHistory,
@@ -717,7 +841,7 @@ describe('plan XML parse retry', () => {
       );
 
     const options = {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: mockActionSpace(),
       modelRuntime: getModelRuntime(mockModelConfig()),
       conversationHistory,
@@ -789,7 +913,7 @@ describe('plan XML parse retry', () => {
         },
       };
       const options = {
-        context: mockContext(),
+        uiContext: mockContext(),
         actionSpace: mockActionSpace(),
         modelRuntime,
         conversationHistory,
@@ -850,7 +974,7 @@ describe('plan XML parse retry', () => {
 
     await expect(
       standardPlan('tap the button', {
-        context: mockContext(),
+        uiContext: mockContext(),
         actionSpace: mockActionSpace(),
         modelRuntime: getModelRuntime(mockModelConfig()),
         conversationHistory: new ConversationHistory(),
@@ -869,7 +993,7 @@ describe('plan XML parse retry', () => {
     );
 
     await standardPlan('terminate the app, launch it, then tap the AI button', {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: mockActionSpace(),
       modelRuntime: getModelRuntime(mockModelConfig()),
       conversationHistory: new ConversationHistory(),
@@ -901,7 +1025,7 @@ describe('plan XML parse retry', () => {
     );
 
     await standardPlan('tap the button', {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: mockActionSpace(),
       modelRuntime: getModelRuntime({
         ...mockModelConfig(),
@@ -954,7 +1078,7 @@ describe('plan XML parse retry', () => {
     );
 
     const result = await standardPlan('tap the button', {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: mockActionSpace(),
       modelRuntime: {
         config: mockModelConfig(),
@@ -982,7 +1106,7 @@ describe('plan XML parse retry', () => {
     );
 
     const result = await standardPlan('tap the button', {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace: mockActionSpace(),
       modelRuntime: {
         config: mockModelConfig(),
@@ -1041,7 +1165,7 @@ describe('plan XML parse retry', () => {
       .mockImplementationOnce(captureYamlFlowInput);
 
     const result = await standardPlan('tap submit', {
-      context: mockContext(),
+      uiContext: mockContext(),
       actionSpace,
       modelRuntime: getModelRuntime({
         ...mockModelConfig(),
@@ -1055,7 +1179,7 @@ describe('plan XML parse retry', () => {
     expect(callGenerativeAI).toHaveBeenCalledTimes(2);
     expect(
       result.actions?.[0]?.param?.locate?.locatedPixelResult?.center,
-    ).toEqual([20, 30]);
+    ).toEqual([21, 31]);
     expect(yamlFlowInputs).toHaveLength(1);
     expect(yamlFlowInputs[0]).toEqual([
       {
@@ -1064,7 +1188,7 @@ describe('plan XML parse retry', () => {
           locate: {
             prompt: 'submit',
             locatedPixelResult: {
-              center: [20, 30],
+              center: [21, 31],
               rect: { left: 10, top: 20, width: 21, height: 21 },
             },
           },

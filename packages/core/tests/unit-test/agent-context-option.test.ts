@@ -78,6 +78,88 @@ const createAgentStub = () => {
 };
 
 describe('Agent per-call context option', () => {
+  it.each([
+    { supportsCache: false, cacheable: undefined, expected: false },
+    { supportsCache: false, cacheable: true, expected: false },
+    { supportsCache: false, cacheable: false, expected: false },
+    { supportsCache: true, cacheable: undefined, expected: undefined },
+    { supportsCache: true, cacheable: true, expected: true },
+    { supportsCache: true, cacheable: false, expected: false },
+  ])(
+    'applies one cache policy to the whole aiAct: %j',
+    async ({ supportsCache, cacheable, expected }) => {
+      const { agent, taskExecutor, taskCache } = createAgentStub();
+      const runtime = {
+        ...planningModel,
+        adapter: { planning: { cacheEnabled: supportsCache } },
+      };
+      (agent as any).resolveModelRuntime = rs.fn(() => runtime);
+      // A returned workflow must not be written when this action disables caching.
+      taskExecutor.action.mockResolvedValue({
+        output: { output: 'done', yamlFlow: [{ aiTap: 'target' }] },
+      } as never);
+
+      await agent.aiAct('Click target', { cacheable });
+
+      expect(taskExecutor.action.mock.calls[0][4]).toBe(expected);
+      expect(taskCache.matchPlanCache).toHaveBeenCalledTimes(
+        expected === false ? 0 : 1,
+      );
+      expect(taskCache.updateOrAppendCacheRecord).toHaveBeenCalledTimes(
+        expected === false ? 0 : 1,
+      );
+    },
+  );
+
+  it('does not apply the aiAct planner cache policy to standalone aiTap', async () => {
+    const { agent } = createAgentStub();
+    (agent as any).resolveModelRuntime = rs.fn(() => defaultModel);
+    const dispatch = rs
+      .spyOn(agent as any, 'callActionInActionSpace')
+      .mockResolvedValue(undefined);
+
+    await agent.aiTap('target');
+
+    expect(dispatch).toHaveBeenCalledWith(
+      'Tap',
+      expect.objectContaining({
+        locate: expect.objectContaining({ cacheable: true }),
+      }),
+    );
+  });
+
+  it.each(['aiBoolean', 'aiNumber', 'aiString', 'aiAsk'] as const)(
+    'keeps %s text, images and conversion options in one input',
+    async (api) => {
+      const { agent, taskExecutor } = createAgentStub();
+      const prompt = {
+        prompt: 'Compare the visible result with the reference',
+        images: [{ name: 'reference', url: 'https://example.com/ref.png' }],
+        convertHttpImage2Base64: true,
+      };
+      await agent[api](prompt, { context: 'Only inspect the main panel.' });
+
+      expect(taskExecutor.createTypeQueryExecution.mock.calls[0]?.[1]).toEqual({
+        demand: prompt.prompt,
+        images: prompt.images,
+        convertHttpImage2Base64: true,
+      });
+      expect(taskExecutor.createTypeQueryExecution.mock.calls[0]?.[3]).toEqual({
+        userContext: 'Only inspect the main panel.',
+      });
+      expect(prompt.images[0].url).toBe('https://example.com/ref.png');
+    },
+  );
+
+  it('preserves structured query fields named prompt and images as data demands', async () => {
+    const { agent, taskExecutor } = createAgentStub();
+    const demand = { prompt: 'The prompt label', images: 'The image count' };
+    await agent.aiQuery(demand);
+    expect(taskExecutor.createTypeQueryExecution.mock.calls[0]?.[1]).toEqual({
+      demand,
+    });
+  });
+
   it('applies middle-click context defaults, API overrides and explicit blank context', async () => {
     const { agent } = createAgentStub();
     const dispatch = rs
@@ -87,7 +169,7 @@ describe('Agent per-call context option', () => {
     expect(dispatch).toHaveBeenLastCalledWith(
       'MiddleClick',
       expect.objectContaining({
-        locate: expect.objectContaining({ context: 'Default context.' }),
+        locate: expect.objectContaining({ userContext: 'Default context.' }),
       }),
     );
     agent.setAIContext('aiMiddleClick', 'Middle-click context.');
@@ -95,14 +177,18 @@ describe('Agent per-call context option', () => {
     expect(dispatch).toHaveBeenLastCalledWith(
       'MiddleClick',
       expect.objectContaining({
-        locate: expect.objectContaining({ context: 'Middle-click context.' }),
+        locate: expect.objectContaining({
+          userContext: 'Middle-click context.',
+        }),
       }),
     );
     await agent.aiMiddleClick('target', { context: '' });
     expect(dispatch).toHaveBeenLastCalledWith(
       'MiddleClick',
       expect.objectContaining({
-        locate: expect.not.objectContaining({ context: expect.any(String) }),
+        locate: expect.not.objectContaining({
+          userContext: expect.any(String),
+        }),
       }),
     );
   });
@@ -331,14 +417,13 @@ describe('Agent per-call context option', () => {
 
     expect(taskExecutor.createTypeQueryExecution).toHaveBeenCalledWith(
       'Assert',
-      'The success toast is visible',
+      { demand: 'The success toast is visible' },
       expect.objectContaining(defaultModel),
       {
-        context: 'The current user is a logged-in buyer.',
+        userContext: 'The current user is a logged-in buyer.',
         domIncluded: false,
         screenshotIncluded: true,
       },
-      undefined,
       {
         abortSignal: undefined,
       },
@@ -360,14 +445,13 @@ describe('Agent per-call context option', () => {
 
     expect(taskExecutor.createTypeQueryExecution).toHaveBeenCalledWith(
       'Assert',
-      'The success toast is visible',
+      { demand: 'The success toast is visible' },
       expect.objectContaining(defaultModel),
       {
-        context: 'Default context.',
+        userContext: 'Default context.',
         domIncluded: false,
         screenshotIncluded: true,
       },
-      undefined,
       {
         abortSignal: abortController.signal,
       },
@@ -390,18 +474,16 @@ describe('Agent per-call context option', () => {
     });
 
     const locatePlans = taskExecutor.runPlans.mock.calls[0]?.[1] as
-      | Array<{ param: { prompt: string } }>
+      | Array<{ param: { prompt: string; userContext?: string } }>
       | undefined;
-    expect(locatePlans?.[0]?.param.prompt).toContain(
-      '<CONTEXT>\nUse the cart footer.\n</CONTEXT>',
-    );
+    expect(locatePlans?.[0]?.param.userContext).toBe('Use the cart footer.');
     expect(taskExecutor.createTypeQueryExecution.mock.calls[0]?.[3]).toEqual({
-      context: 'The cart has one item.',
+      userContext: 'The cart has one item.',
     });
     expect(taskExecutor.waitFor).toHaveBeenCalledWith(
       'The order is complete',
       {
-        context: 'The order id is 42.',
+        userContext: 'The order id is 42.',
         timeoutMs: 1000,
         checkIntervalMs: 100,
       },
@@ -423,16 +505,14 @@ describe('Agent per-call context option', () => {
     await agent.aiWaitFor('The order is complete');
 
     const locatePlans = taskExecutor.runPlans.mock.calls[0]?.[1] as
-      | Array<{ param: { prompt: string } }>
+      | Array<{ param: { prompt: string; userContext?: string } }>
       | undefined;
-    expect(locatePlans?.[0]?.param.prompt).toContain(
-      '<CONTEXT>\nLocate context.\n</CONTEXT>',
-    );
+    expect(locatePlans?.[0]?.param.userContext).toBe('Locate context.');
     expect(taskExecutor.createTypeQueryExecution.mock.calls[0]?.[3]).toEqual(
-      expect.objectContaining({ context: 'Boolean context.' }),
+      expect.objectContaining({ userContext: 'Boolean context.' }),
     );
     expect(taskExecutor.waitFor.mock.calls[0]?.[1]).toEqual({
-      context: 'Wait context.',
+      userContext: 'Wait context.',
       timeoutMs: 15_000,
       checkIntervalMs: 3_000,
     });
@@ -448,7 +528,7 @@ describe('Agent per-call context option', () => {
     await agent.aiBoolean('The checkout button is enabled');
 
     expect(taskExecutor.createTypeQueryExecution.mock.calls[0]?.[3]).toEqual(
-      expect.objectContaining({ context: 'Default context.' }),
+      expect.objectContaining({ userContext: 'Default context.' }),
     );
   });
 
@@ -462,7 +542,7 @@ describe('Agent per-call context option', () => {
     await agent.aiBoolean('The checkout button is enabled');
 
     expect(taskExecutor.createTypeQueryExecution.mock.calls[0]?.[3]).toEqual(
-      expect.objectContaining({ context: '' }),
+      expect.objectContaining({ userContext: '' }),
     );
   });
 
@@ -477,7 +557,7 @@ describe('Agent per-call context option', () => {
     await agent.aiAsk('What is the order status?');
 
     expect(taskExecutor.createTypeQueryExecution.mock.calls[0]?.[3]).toEqual(
-      expect.objectContaining({ context: 'Ask context.' }),
+      expect.objectContaining({ userContext: 'Ask context.' }),
     );
   });
 
@@ -495,13 +575,13 @@ describe('Agent per-call context option', () => {
     await agent.aiBoolean('Third check');
 
     expect(taskExecutor.createTypeQueryExecution.mock.calls[0]?.[3]).toEqual(
-      expect.objectContaining({ context: 'Runtime Boolean context.' }),
+      expect.objectContaining({ userContext: 'Runtime Boolean context.' }),
     );
     expect(taskExecutor.createTypeQueryExecution.mock.calls[1]?.[3]).toEqual(
-      expect.objectContaining({ context: 'New default context.' }),
+      expect.objectContaining({ userContext: 'New default context.' }),
     );
     expect(taskExecutor.createTypeQueryExecution.mock.calls[2]?.[3]).toEqual(
-      expect.objectContaining({ context: '' }),
+      expect.objectContaining({ userContext: '' }),
     );
   });
 

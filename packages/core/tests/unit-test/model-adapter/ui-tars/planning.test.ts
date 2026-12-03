@@ -24,7 +24,7 @@ rs.mock('@/ai-model/service-caller/index', () => ({
   callAIWithStringResponse: rs.fn(),
 }));
 
-const context: UIContext = {
+const uiContext: UIContext = {
   screenshot: {
     base64: 'data:image/png;base64,AA==',
   } as any,
@@ -50,7 +50,7 @@ const uiTarsAdapter = new ResolvedModelAdapter(
 
 function createPlanOptions(overrides: Partial<PlanOptions> = {}): PlanOptions {
   return {
-    context,
+    uiContext,
     actionSpace: mockActionSpace,
     modelRuntime,
     conversationHistory: new ConversationHistory(),
@@ -160,8 +160,7 @@ Action: click(start_box='(500,500)')`,
         ],
       },
       createPlanOptions({
-        actionContext:
-          '<CONTEXT>\nprefer the primary submit button\n</CONTEXT>',
+        userContext: 'prefer the primary submit button',
         conversationHistory,
         abortSignal: abortController.signal,
       }),

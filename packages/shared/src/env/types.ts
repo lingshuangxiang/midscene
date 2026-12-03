@@ -394,11 +394,13 @@ export type TModelFamily =
   | 'codely-vl'
   | 'jev'
   | 'ant-ling'
+  | 'step'
   | 'qwen2.5-vl'
   | 'qwen3-vl'
   | 'qwen3'
   | 'qwen3.5'
   | 'qwen3.6'
+  | 'qwen4'
   | 'doubao-vision'
   | 'doubao-seed'
   | 'gemini'
@@ -411,6 +413,7 @@ export type TModelFamily =
   | 'gpt-5'
   | 'gpt-6'
   | 'deepseek'
+  | 'tencent-hy'
   | 'kimi'
   | 'kimi3'
   | 'xiaomi-mimo';
@@ -419,6 +422,7 @@ export const MODEL_FAMILY_VALUES: TModelFamily[] = [
   'codely-vl',
   'jev',
   'ant-ling',
+  'step',
   'doubao-vision',
   'doubao-seed',
   'gemini',
@@ -427,6 +431,7 @@ export const MODEL_FAMILY_VALUES: TModelFamily[] = [
   'qwen3',
   'qwen3.5',
   'qwen3.6',
+  'qwen4',
   'vlm-ui-tars',
   'vlm-ui-tars-doubao',
   'vlm-ui-tars-doubao-1.5',
@@ -436,6 +441,7 @@ export const MODEL_FAMILY_VALUES: TModelFamily[] = [
   'gpt-5',
   'gpt-6',
   'deepseek',
+  'tencent-hy',
   'kimi',
   'kimi3',
   'xiaomi-mimo',
@@ -650,7 +656,7 @@ export interface IModelConfig {
   /**
    * Temperature for model sampling.
    */
-  temperature?: number;
+  temperature?: number | 'unset';
   streamMode?: TModelStreamMode;
   authMode?: TModelAuthMode;
   /**

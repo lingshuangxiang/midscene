@@ -14,6 +14,7 @@ const sourceFiles = [
   'shared/model-locate-result/parse.ts',
   'shared/model-locate-result/pixel-mapper.ts',
   'shared/model-locate-result/validation.ts',
+  'shared/model-locate-result/coordinates.ts',
   'shared/model-locate-result/factory.ts',
   'model-adapter/default-locate-protocol.ts',
   'prompt/locate/grounding-rules.ts',
@@ -37,6 +38,7 @@ export async function buildMidsceneLocate(target, language = 'Chinese') {
     modules.push(
       stripTypeScriptTypes(source)
         .replace(/^import\s[\s\S]*?;\s*/gm, '')
+        .replace(/^export\s+\{[^}]*\}\s+from\s+[^;]+;\s*/gm, '')
         .replace(/^export\s+(?=(?:const|function|class)\b)/gm, ''),
     );
   }

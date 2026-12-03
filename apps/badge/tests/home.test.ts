@@ -41,10 +41,41 @@ describe('homepage language and navigation', () => {
         language === 'zh' ? 'Counts come from the URL' : '数字由 URL 提供',
       );
       expect(html).toContain(
-        '<a href="https://midscenejs.com">Midscene.js</a>',
+        '<a href="https://www.midscenejs.com">Midscene.js</a>',
       );
       expect(html).toContain('<img class="logo" src="data:image/png;base64,');
       expect(response.headers.get('Vary')).toBe('Accept-Language, User-Agent');
+    },
+  );
+});
+
+describe('homepage skipped examples', () => {
+  it.each(['zh', 'en'])(
+    'pairs each default example with its skipped version in %s',
+    async (language) => {
+      const html = await handleRequest(
+        new Request(`https://badge.example/?lang=${language}`),
+      ).text();
+      expect(html).toContain(language === 'zh' ? '默认版' : 'Default');
+      expect(html).toContain(language === 'zh' ? '带 skipped' : 'With skipped');
+      const paths = [...html.matchAll(/<img src="(\/e2e\?[^"]+)"/g)].map(
+        ([, path]) =>
+          new URL(path.replaceAll('&amp;', '&'), 'https://badge.example'),
+      );
+      expect(paths).toHaveLength(12);
+      for (let index = 0; index < paths.length; index += 2) {
+        const defaultUrl = paths[index];
+        const skippedUrl = paths[index + 1];
+        expect(defaultUrl.searchParams.has('skipped')).toBe(false);
+        expect(skippedUrl.searchParams.get('skipped')).toBe('5');
+        expect(await handleRequest(new Request(skippedUrl)).text()).toContain(
+          '>5 skipped</text>',
+        );
+        skippedUrl.searchParams.delete('skipped');
+        expect([...skippedUrl.searchParams].sort()).toEqual(
+          [...defaultUrl.searchParams].sort(),
+        );
+      }
     },
   );
 });

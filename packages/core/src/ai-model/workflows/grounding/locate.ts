@@ -1,3 +1,4 @@
+import { buildLocatePromptWithUserContext } from '@/agent/prompt-context';
 import { getDebug } from '@midscene/shared/logger';
 import { assert } from '@midscene/shared/utils';
 import type { TUserPrompt } from '../../../common';
@@ -25,22 +26,28 @@ const debugGrounding = getDebug('ai:grounding');
 export { userPromptToString as extraTextFromUserPrompt } from '../../../common';
 
 export async function AiLocateElement(
-  options: LocateOptions & { targetElementDescription: TUserPrompt },
+  options: LocateOptions & {
+    targetElementDescription: TUserPrompt;
+    userContext?: string;
+  },
 ): Promise<LocateResult> {
-  const { targetElementDescription, ...locateOptions } = options;
+  const { targetElementDescription, userContext, ...locateOptions } = options;
   assert(
     targetElementDescription,
     'cannot find the target element description',
   );
 
-  const { context } = locateOptions;
+  const { uiContext } = locateOptions;
   const locateImage = locateOptions.searchConfig?.image ?? {
-    imageBase64: context.screenshot.base64,
-    width: context.shotSize.width,
-    height: context.shotSize.height,
+    imageBase64: uiContext.screenshot.base64,
+    width: uiContext.shotSize.width,
+    height: uiContext.shotSize.height,
   };
   const locateRequest: LocateRequest = {
-    targetElementDescription,
+    targetElementDescription: buildLocatePromptWithUserContext(
+      targetElementDescription,
+      userContext,
+    ),
     locateImage,
     options: locateOptions,
   };
@@ -56,6 +63,7 @@ export async function AiLocateElement(
     usage,
     reasoningContent,
     errors = [],
+    outcome,
   } = locateResponse;
   const baseLocateResult = {
     rawResponse,
@@ -69,6 +77,7 @@ export async function AiLocateElement(
       parseResult: {
         element: undefined,
         errors,
+        ...(outcome ? { outcome } : {}),
       },
       ...baseLocateResult,
     };
@@ -164,6 +173,7 @@ export async function genericLocate(
             usage: response.usage,
             reasoningContent: response.reasoning_content,
             errors: locateError ? [locateError] : [],
+            outcome: 'not-found',
           };
         }
 

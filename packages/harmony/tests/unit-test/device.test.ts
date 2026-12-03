@@ -1,6 +1,7 @@
 import * as fsActual from 'node:fs' with { rstest: 'importActual' };
 import type { ExecutorContext } from '@midscene/core';
 import * as CoreUtils from '@midscene/core/utils';
+import { imageInfoOfBase64 } from '@midscene/shared/img';
 import { afterEach, beforeEach, describe, expect, it, rs } from '@rstest/core';
 import type { HarmonyDeviceInputOpt } from '../../src/device';
 
@@ -49,6 +50,7 @@ rs.mock('@midscene/core/utils', () => ({
 }));
 
 rs.mock('@midscene/shared/img', () => ({
+  imageInfoOfBase64: rs.fn().mockResolvedValue({ width: 1216, height: 2688 }),
   createImgBase64ByFormat: rs
     .fn()
     .mockReturnValue('data:image/jpeg;base64,fake'),
@@ -62,6 +64,10 @@ describe('HarmonyDevice', () => {
 
   beforeEach(() => {
     rs.clearAllMocks();
+    rs.mocked(imageInfoOfBase64).mockResolvedValue({
+      width: 1216,
+      height: 2688,
+    } as Awaited<ReturnType<typeof imageInfoOfBase64>>);
     mockHdc.getScreenInfo.mockResolvedValue({ width: 1216, height: 2688 });
     device = new HarmonyDevice('test-device-id');
   });
@@ -193,6 +199,77 @@ describe('HarmonyDevice', () => {
       await device.connect();
       const size = await device.size();
       expect(size).toEqual({ width: 1216, height: 2688 });
+    });
+
+    it('uses the active screenshot viewport on the first observation', async () => {
+      rs.mocked(imageInfoOfBase64).mockResolvedValueOnce({
+        width: 1008,
+        height: 2232,
+      } as Awaited<ReturnType<typeof imageInfoOfBase64>>);
+      await device.connect();
+      expect((await device.captureScreenshotWithSize()).size).toEqual({
+        width: 1008,
+        height: 2232,
+      });
+      expect(mockHdc.screenshot).toHaveBeenCalledTimes(1);
+    });
+
+    it('refreshes folded, expanded and rotated sizes once per observation', async () => {
+      for (const viewport of [
+        { width: 1008, height: 2232 },
+        { width: 2232, height: 3184 },
+        { width: 3184, height: 2232 },
+      ]) {
+        rs.mocked(imageInfoOfBase64).mockResolvedValueOnce(
+          viewport as Awaited<ReturnType<typeof imageInfoOfBase64>>,
+        );
+        const calls = mockHdc.screenshot.mock.calls.length;
+        expect((await device.captureScreenshotWithSize()).size).toEqual(
+          viewport,
+        );
+        expect(mockHdc.screenshot).toHaveBeenCalledTimes(calls + 1);
+      }
+    });
+
+    it('captures a fresh standalone screenshot after independent size requests', async () => {
+      await device.size();
+      rs.mocked(imageInfoOfBase64).mockResolvedValueOnce({
+        width: 2232,
+        height: 1008,
+      } as Awaited<ReturnType<typeof imageInfoOfBase64>>);
+      expect(await device.size()).toEqual({ width: 2232, height: 1008 });
+      await device.screenshotBase64();
+      expect(mockHdc.screenshot).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not return a stale paired screenshot after a device action', async () => {
+      await device.size();
+      await device.inputPrimitives.pointer.tap({ x: 100, y: 200 });
+      await device.screenshotBase64();
+      expect(mockHdc.screenshot).toHaveBeenCalledTimes(2);
+    });
+
+    it('updates cached screen dimensions after a standalone screenshot', async () => {
+      await device.connect();
+      rs.mocked(imageInfoOfBase64).mockResolvedValueOnce({
+        width: 1008,
+        height: 2232,
+      } as Awaited<ReturnType<typeof imageInfoOfBase64>>);
+      await device.screenshotBase64();
+      expect(await device.getScreenSize()).toEqual({
+        width: 1008,
+        height: 2232,
+      });
+    });
+
+    it('rejects invalid screenshot dimensions instead of using panel dimensions', async () => {
+      rs.mocked(imageInfoOfBase64).mockResolvedValueOnce({
+        width: 0,
+        height: 2232,
+      } as Awaited<ReturnType<typeof imageInfoOfBase64>>);
+      await expect(device.size()).rejects.toThrow(
+        'Invalid screenshot dimensions',
+      );
     });
 
     it('should warn when deprecated screenshotResizeScale is used', () => {
@@ -746,6 +823,51 @@ describe('HarmonyDevice', () => {
       device = new HarmonyDevice('test-device-id');
       await device.connect();
     });
+
+    it.each([
+      ['scrollDown', 600, 25],
+      ['scrollDown', 600, 50],
+      ['scrollUp', 600, 2375],
+      ['scrollUp', 600, 2350],
+      ['scrollRight', 25, 1200],
+      ['scrollLeft', 1175, 1200],
+      ['scrollUntilBottom', 600, 25],
+      ['scrollUntilTop', 600, 2375],
+      ['scrollUntilLeft', 1175, 1200],
+      ['scrollUntilRight', 25, 1200],
+    ] as const)(
+      'rejects %s from (%s, %s) without reversing or sending an empty fling',
+      async (method, left, top) => {
+        const action = method.startsWith('scrollUntil')
+          ? (
+              device[method] as (point: {
+                left: number;
+                top: number;
+              }) => Promise<void>
+            ).call(device, { left, top })
+          : (
+              device[method] as (
+                distance: number,
+                point: { left: number; top: number },
+              ) => Promise<void>
+            ).call(device, 100, { left, top });
+        await expect(action).rejects.toThrow('No space');
+        expect(mockHdc.fling).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([Number.NaN, Number.POSITIVE_INFINITY, -1, 1200])(
+      'rejects invalid horizontal origin %s for vertical scrolling',
+      async (left) => {
+        await expect(
+          device.scrollDown(100, { left, top: 1200 }),
+        ).rejects.toThrow('origin');
+        await expect(
+          device.scrollUntilBottom({ left, top: 1200 }),
+        ).rejects.toThrow('origin');
+        expect(mockHdc.fling).not.toHaveBeenCalled();
+      },
+    );
 
     it('scrollDown with startPoint should fling from point upward', async () => {
       await device.scrollDown(500, { left: 600, top: 1200 });

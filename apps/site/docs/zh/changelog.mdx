@@ -2,6 +2,216 @@
 
 {/* release-notes:start */}
 
+## v1.19.0
+
+### 亮点
+
+#### Grounding Benchmark 与模型选型指南
+
+在实际 E2E 测试场景中，真正困扰大家、决定执行稳定性的往往不是复杂规划（Planning），而是 **Grounding（元素定位）** 的准确率。针对这一核心痛点，我们推出了 **Midscene Grounding Benchmark**（`packages/benchmark-grounding`）及完整的[模型对比指南](https://www.midscenejs.com/zh/model-comparison)，覆盖 **10 个模型家族、共 35 款模型**，为模型选型提供全面、客观的量化指引：
+
+- **更贴近真实体感的评测报告**：围绕实际 E2E 场景中的 `aiLocate()` 定位能力，覆盖 200 道 Web 与 Mobile 题目（基础视觉、语义理解、逻辑推理及拒识边界），从准确率（Accuracy）、响应性能（Performance）、性价比（Economy）和综合平衡度（Balance）四个维度全面评估各模型表现。
+- **按分辨率估算成本**：支持按平台与截图分辨率估算单步定位与 E2E 测试的调用成本，辅助在预算内选择最稳的模型。
+- **测试用例开源、支持项目内复现**：全部 200 道评测用例与评测代码均已开源在 [packages/benchmark-grounding](https://github.com/web-infra-dev/midscene/tree/main/packages/benchmark-grounding)。你可以通过 `@midscene/cli`（`model benchmark-grounding`）在自己的项目中复现评测、自测新模型，并将结果合并进官方报告进行对比。
+
+#### Midscene Connect（`@midscene/connect`）：连接任意界面
+
+本次版本正式推出 `@midscene/connect`，全面改良了将任意屏幕与自定义硬件接入 Midscene 的体验——无论是机械臂、采集卡 + HID 模块、车载大屏、IoT 设备还是远程桌面，都能快速接入并自动化驱动：
+
+- **单文件定义设备**：在一个 `.mjs` 文件中提供 `screenshot` 截图源（PNG/JPEG Buffer、data URL 或 base64）以及内置输入原语（`tap`、`swipe`、`typeText` 等）或自定义动作即可完成接入。
+- **HTTP 服务与实时预览**：通过 `midscene-connect` 一键启动 HTTP 设备服务，支持在 Playground 中实时预览设备画面，并内置 Swagger UI 接口文档。
+- **完整生态打通**：支持通过 `@midscene/connect` SDK、YAML 用例直接驱动，也可通过 `midscene-test create --platform connect` 一键创建测试项目。详见[连接任意界面文档](https://www.midscenejs.com/zh/midscene-connect)。
+
+#### 重构 Midscene Test 报告体验
+
+本次版本重构了 Midscene Test 测试报告的整体体验，覆盖 Overview 总览页与报告详情页，让查看结果和定位问题更直观：
+
+- **Overview 总览页**：重新梳理了运行汇总、项目分组与用例步骤的信息层级，并支持通过顶栏的 `Overview` 面包屑随时返回总览。
+- **报告详情页**：重构了报告顶栏、步骤时间线与执行详情视图，新增深浅色主题切换，同时统一了侧边栏中的上下文命名与展示。
+- **键盘快捷导航**：支持使用 `j` / `k` 切换上下用例、`↑` / `↓` 切换执行步骤、`Esc` 返回 Overview 页面，减少频繁的鼠标操作。
+
+### 完整变更
+
+#### 新特性 🎉
+* feat(report): refine studio layout and report navigation by @xiong35 in https://github.com/web-infra-dev/midscene/pull/3449
+* feat(cli): add grounding benchmark dataset and evaluation workflow by @LawisChen in https://github.com/web-infra-dev/midscene/pull/3403
+* feat(connect): add @midscene/connect to serve any device over HTTP by @ottomao in https://github.com/web-infra-dev/midscene/pull/3430
+* feat(workflow): include localized highlights in Feishu release notifications by @yuyutaotao in https://github.com/web-infra-dev/midscene/pull/3454
+
+#### 问题修复 🐞
+* fix(ios): target the selected display in split view by @quanru in https://github.com/web-infra-dev/midscene/pull/3442
+
+#### 重构 ♻️
+* refactor(core): unify internal user context naming and report display by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3441
+
+#### 文档 📖
+* docs(site): homepage narrative by @ottomao in https://github.com/web-infra-dev/midscene/pull/3456
+* docs(site): update docs by @yuyutaotao in https://github.com/web-infra-dev/midscene/pull/3457
+
+#### 测试 🧪
+* test(web-integration): reduce visual ambiguity in caret insertion fixture by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3448
+
+**Full Changelog**: https://github.com/web-infra-dev/midscene/compare/v1.18.3...v1.19.0
+
+## v1.18.3
+
+### 完整变更
+
+#### 问题修复 🐞
+* fix(ios): allow located input when WDA cannot identify focus by @KyungLip in https://github.com/web-infra-dev/midscene/pull/3395
+* fix(core): normalize legacy YAML reference images into locate prompts by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3419
+* fix(workflow): leave room for retries in AI unit tests by @quanru in https://github.com/web-infra-dev/midscene/pull/3436
+* fix(test): preserve UTF-8 across terminal writes by @charles-ycg in https://github.com/web-infra-dev/midscene/pull/3425
+* fix(test): allow whitespace in `${{ NAME }}` and reject malformed references by @4yDX3906 in https://github.com/web-infra-dev/midscene/pull/3432
+* fix(harmony): align observation size with the captured viewport by @jiezhnust in https://github.com/web-infra-dev/midscene/pull/3408
+
+#### 重构 ♻️
+* refactor(core): assemble context and task prompts at model boundaries by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3429
+
+#### 文档 📖
+* docs(site): brand resource by @yuyutaotao in https://github.com/web-infra-dev/midscene/pull/3426
+* docs(site): update vision-driven E2E messaging in README and homepage by @ottomao in https://github.com/web-infra-dev/midscene/pull/3435
+
+#### 测试 🧪
+* test(web-integration): clarify typeOnly input assertion by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3437
+
+#### 新贡献者
+* @KyungLip made their first contribution in https://github.com/web-infra-dev/midscene/pull/3395
+* @charles-ycg made their first contribution in https://github.com/web-infra-dev/midscene/pull/3425
+* @4yDX3906 made their first contribution in https://github.com/web-infra-dev/midscene/pull/3432
+* @jiezhnust made their first contribution in https://github.com/web-infra-dev/midscene/pull/3408
+
+**Full Changelog**: https://github.com/web-infra-dev/midscene/compare/v1.18.2...v1.18.3
+
+## v1.18.2
+
+### 完整变更
+
+#### 新特性 🎉
+* feat(android): expose an optional scrcpy encoder frame-rate hint by @quanruzhuoxiu in https://github.com/web-infra-dev/midscene/pull/3416
+
+#### 问题修复 🐞
+* fix(core): scale model scroll distances from input image pixels by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3392
+* fix(site): use www documentation domain and repair outdated links by @yuyutaotao in https://github.com/web-infra-dev/midscene/pull/3412
+* fix(core): reuse Jev reference images across planning rounds by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3407
+* fix(core): distinguish request and parse retry counts by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3417
+* fix(core): honor planner cache policy throughout aiAct by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3418
+
+#### 重构 ♻️
+* refactor(core): reuse OpenRouter detection for Jev by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3405
+* refactor(core): clarify UI context naming by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3410
+
+#### 文档 📖
+* docs(site): document Ling 3.2 Flash model configuration by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3406
+
+**Full Changelog**: https://github.com/web-infra-dev/midscene/compare/v1.18.1...v1.18.2
+
+## v1.18.1
+
+### 完整变更
+
+#### 新特性 🎉
+* feat(core): add observe test runner node by @codeestX in https://github.com/web-infra-dev/midscene/pull/3393
+
+#### 问题修复 🐞
+* fix(core): unwrap Qwen3 locate response arrays by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3400
+
+#### 文档 📖
+* docs(site): add Hy4 flash to model configuration by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3399
+
+**Full Changelog**: https://github.com/web-infra-dev/midscene/compare/v1.18.0...v1.18.1
+
+## v1.18.0
+
+### 亮点
+
+#### 大量新模型接入
+
+本次版本包含以下三个 UI 自动化模型的适配：
+
+- **千问 4 Max**（`qwen4-max`），模型 Family 为 `qwen4`。[千问配置指南](https://www.midscenejs.com/zh/model-api-setup#qwen)
+- **腾讯混元 4**（`hy4`），模型 Family 为 `tencent-hy`。[腾讯混元配置指南](https://www.midscenejs.com/zh/model-api-setup#tencent-hy)
+- **阶跃星辰 Step 3.7 Flash**（`step-3.7-flash`），模型 Family 为 `step`。[阶跃星辰配置指南](https://www.midscenejs.com/zh/model-api-setup#stepfun)
+
+### 完整变更
+
+#### 新特性 🎉
+* feat(core): add OpenRouter reasoning parameter support by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3375
+* feat(core): add StepFun model adapter by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3391
+* feat(core): add Qwen4 model adapter by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3397
+
+#### 问题修复 🐞
+* fix(test): keep failure frames from the project's own packages folders by @gjreddy in https://github.com/web-infra-dev/midscene/pull/3377
+* fix(test): escape Case and project names in the GitHub job summary by @gjreddy in https://github.com/web-infra-dev/midscene/pull/3378
+* fix(core): clarify pinch distance semantics and API distance documentation by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3386
+* fix(core): include execution ID in Jev requests by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3389
+
+#### 重构 ♻️
+* refactor(core): centralize OpenRouter reasoning parameters by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3388
+
+#### 文档 📖
+* docs(site): homepage copy clarity by @yuyutaotao in https://github.com/web-infra-dev/midscene/pull/3382
+* docs(site): align Android preparation Node.js requirement by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3383
+* docs(site): add Tencent HY API setup and model cards by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3372
+* docs(site): add Browser Use as a CDP WebSocket URL source by @gregpr07 in https://github.com/web-infra-dev/midscene/pull/3289
+* docs(site): clarify model initialization config overrides by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3387
+
+#### 其他变更
+* revert(report): remove animated webp report poc by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3390
+
+#### 新贡献者
+* @gregpr07 made their first contribution in https://github.com/web-infra-dev/midscene/pull/3289
+
+**Full Changelog**: https://github.com/web-infra-dev/midscene/compare/v1.17.8...v1.18.0
+
+## v1.17.8
+
+### 完整变更
+
+#### 新特性 🎉
+* feat(core): add Tencent HY model adapter by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3362
+* feat(test): remove automatic credential redaction from run artifacts by @xiong35 in https://github.com/web-infra-dev/midscene/pull/3371
+* feat(badge): support skipped test counts by @yuyutaotao in https://github.com/web-infra-dev/midscene/pull/3380
+
+#### 问题修复 🐞
+* fix(webdriver): enforce request timeout through response body reads by @quanru in https://github.com/web-infra-dev/midscene/pull/3232
+* fix(web-integration): honor explicit slow swipe durations by @quanru in https://github.com/web-infra-dev/midscene/pull/3243
+* fix(core): clarify aiScroll node locator guidance by @codeestX in https://github.com/web-infra-dev/midscene/pull/3353
+* fix(core): update vulnerable runtime dependencies by @quanru in https://github.com/web-infra-dev/midscene/pull/3356
+* fix(badge): don't round a pass rate with failures to 100% by @gjreddy in https://github.com/web-infra-dev/midscene/pull/3343
+* fix(test): show paths literally in the GitHub job summary by @gjreddy in https://github.com/web-infra-dev/midscene/pull/3334
+* fix(workflow): upgrade security dependencies without overrides by @quanru in https://github.com/web-infra-dev/midscene/pull/3358
+* fix(android): measure planning-frame age after clock recalibration by @wannT-1 in https://github.com/web-infra-dev/midscene/pull/3364
+* fix(android): keep the reset packet count in the post-reset timeout error by @gjreddy in https://github.com/web-infra-dev/midscene/pull/3363
+* fix(core): handle GPT image-edge bboxes and separate coordinate semantics by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3368
+* fix(test): omit misleading badges for failed runs by @quanru in https://github.com/web-infra-dev/midscene/pull/3370
+* fix(test): keep parentheses in the file path of a failure frame by @gjreddy in https://github.com/web-infra-dev/midscene/pull/3369
+* fix(ios): bound scroll gestures and propagate boundary failures by @quanru in https://github.com/web-infra-dev/midscene/pull/3253
+* fix(harmony): reject reversed and stationary edge scrolls by @quanru in https://github.com/web-infra-dev/midscene/pull/3241
+* fix(android): reject scrolls without room to move by @quanru in https://github.com/web-infra-dev/midscene/pull/3242
+* fix(core): add quick mappings for scroll and swipe directions by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3156
+* fix(core): deduplicate cumulative planning context by @quanru in https://github.com/web-infra-dev/midscene/pull/3254
+* fix(test): keep project config stable when filtering test paths by @gjreddy in https://github.com/web-infra-dev/midscene/pull/3332
+* fix(web-integration): improve static report playground execution by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3090
+* fix(core): preserve invalid System One responses in reports by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3379
+
+#### 文档 📖
+* docs(site): add interactive get started guide by @ottomao in https://github.com/web-infra-dev/midscene/pull/3335
+* docs(site): clarify MobileWorld GUI-only scope by @simplyme0823 in https://github.com/web-infra-dev/midscene/pull/2901
+
+#### 测试 🧪
+* test(workflow): finish migration to rstest and document SDK integration by @quanru in https://github.com/web-infra-dev/midscene/pull/3359
+* test(android): isolate anonymous release asset fallback from CI tokens by @xiong35 in https://github.com/web-infra-dev/midscene/pull/3381
+
+#### CI 与维护 ⚙️
+* chore(workflow): track midscene-action  v1 tag by @await-ovo in https://github.com/web-infra-dev/midscene/pull/3350
+
+#### 新贡献者
+* @gjreddy made their first contribution in https://github.com/web-infra-dev/midscene/pull/3343
+* @wannT-1 made their first contribution in https://github.com/web-infra-dev/midscene/pull/3364
+
+**Full Changelog**: https://github.com/web-infra-dev/midscene/compare/v1.17.7...v1.17.8
+
 ## v1.17.7
 
 ### 完整变更
@@ -131,13 +341,13 @@
 
 #### 使用 ChatGPT 订阅额度
 
-通过 Sign in with ChatGPT（SIWC）授权 Midscene，使用 ChatGPT 订阅额度调用 GPT 模型。下面的视频演示浏览器插件中的登录授权流程。接入方式详见[使用 ChatGPT 订阅](https://midscenejs.com/zh/chatgpt-subscription)。
+通过 Sign in with ChatGPT（SIWC）授权 Midscene，使用 ChatGPT 订阅额度调用 GPT 模型。下面的视频演示浏览器插件中的登录授权流程。接入方式详见[使用 ChatGPT 订阅](https://www.midscenejs.com/zh/chatgpt-subscription)。
 
 <video src="https://lf3-static.bytednsdoc.com/obj/eden-cn/luljzkpt/ljhwZthlaukjlkulzlp/showcases/siwc/siwc-chrome-auth.mp4" controls></video>
 
 #### Jev 1.14 实验性支持
 
-Jev 可用于任务规划、定位和判断，并与通用默认模型协同完成输入等任务。接入方式及限制详见 [Jev 配置指南](https://midscenejs.com/zh/model-api-setup#jev)。
+Jev 可用于任务规划、定位和判断，并与通用默认模型协同完成输入等任务。接入方式及限制详见 [Jev 配置指南](https://www.midscenejs.com/zh/model-api-setup#jev)。
 
 以下数据来自演示中的单次运行，“单步”指一次模型调用，耗时不包含页面操作和等待。费用单位为美元，按 Jev 输入 $0.042 / 百万 Token、输出免费计算。
 
@@ -256,7 +466,7 @@ Jev 负责点击、定位、性别下拉框选择和完成判断；DeepSeek 生�
 
 #### 接入 Jev 1.4：更快、更低成本的视觉 E2E 测试
 
-Midscene 现已接入 Jev 1.4，继续沿着视觉理解的道路推进 UI 自动化。通过此次接入，开发者可以体验更快、更低成本的 E2E 测试。接入步骤和当前的实验性限制详见 [Jev 配置指南](https://midscenejs.com/zh/model-common-config#jev)。
+Midscene 现已接入 Jev 1.4，继续沿着视觉理解的道路推进 UI 自动化。通过此次接入，开发者可以体验更快、更低成本的 E2E 测试。接入步骤和当前的实验性限制详见 [Jev 配置指南](https://www.midscenejs.com/zh/model-common-config#jev)。
 
 在下方 Demo 的连连看游戏测试中，共进行了 28 次模型调用，平均每次模型推理耗时 **393.57 ms（约 0.39 秒）**。平均每次输入 **5,025 Token**、输出 **67 Token**，模型调用费用约 **$0.000211/次**。费用按输入 $0.042 / 百万 Token 计算，输出免费。
 
@@ -1355,7 +1565,7 @@ Midscene v1.0 已发布！欢迎体验，看看它如何帮助你自动化你的
 * [iOS 自动化 - Twitter 自动点赞 @midscene_ai 首条推文](./showcases#ios)
 * [Android 自动化 - 懂车帝查看小米 SU7 参数](./showcases#android)
 * [Android 自动化 - Booking 预订圣诞酒店](./showcases#android)
-* [MCP 集成 - Midscene MCP 操作界面发布 prepatch 版本](./showcases#mcp)
+* [MCP 集成 - Midscene MCP 操作界面发布 prepatch 版本](./showcases)
 
 有社区开发者成功基于 Midscene 与[任意界面集成](./integrate-with-any-interface)的特性，扩展了机械臂 + 视觉模型 + 语音模型等模块，运用于车机大屏测试场景中，请看下方视频。
 
@@ -1776,7 +1986,7 @@ await agent.aiTap('提交按钮', { xpath: '//button[@id="submit"]' })
 
 默认情况下，`dotenv` 不会覆盖 `.env` 文件中同名的全局环境变量。如果希望覆盖，你可以使用 `--dotenv-override` 选项。
 
-详情请参考：[使用 YAML 格式的自动化脚本](./automate-with-scripts-in-yaml.mdx#%E4%BD%BF%E7%94%A8-env-%E4%B8%AD%E7%9A%84%E7%8E%AF%E5%A2%83%E5%8F%98%E9%87%8F%E8%A6%86%E7%9B%96%E5%90%8C%E5%90%8D%E7%9A%84%E5%85%A8%E5%B1%80%E7%8E%AF%E5%A2%83%E5%8F%98%E9%87%8F)
+详情请参考：[YAML 脚本运行器](./yaml-script-runner#使用-env-配置环境变量)
 
 ### 大幅减少报告文件大小
 
@@ -1960,7 +2170,7 @@ await agent.aiTap("Copy Info"); // 复制联系人信息到剪贴板
 
 APIs: `aiBoolean`, `aiNumber`, `aiString`, `aiLocate`
 
-了解详情: [使用结构化 API 优化自动化代码](./basics#javascript-orchestration)
+了解详情: [使用结构化 API 优化自动化代码](./#core-instructions)
 
 ## v0.15 - Android 自动化上线！
 
@@ -2082,7 +2292,7 @@ UI-TARS 模型在 GUI 任务中有以下优势：
 
 通过 Chrome 插件，你可以零代码、任意页面随时运行 Midscene，体验它的 Action \ Query \ Assert 等能力。
 
-体验方式：[ 使用 Chrome 插件体验 Midscene](./quick-start#chrome-extension)
+体验方式：[ 使用 Chrome 插件体验 Midscene](./platforms/web#chrome-extension)
 
 <video src="https://lf3-static.bytednsdoc.com/obj/eden-cn/nupipfups/Midscene/Midscene_extension.mov" controls/>
 

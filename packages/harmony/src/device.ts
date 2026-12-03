@@ -24,7 +24,10 @@ import {
 } from '@midscene/core/device';
 import { getTmpFile, sleep } from '@midscene/core/utils';
 import type { ElementInfo } from '@midscene/shared/extractor';
-import { createImgBase64ByFormat } from '@midscene/shared/img';
+import {
+  createImgBase64ByFormat,
+  imageInfoOfBase64,
+} from '@midscene/shared/img';
 import { getDebug } from '@midscene/shared/logger';
 import {
   mergeAndNormalizeAppNameMapping,
@@ -126,7 +129,7 @@ export class HarmonyDevice implements AbstractInterface {
   actionSpace(): DeviceAction<any>[] {
     const mobileActionContext = {
       input: this.inputPrimitives,
-      size: () => this.size(),
+      size: () => this.getScreenSize(),
       sleep: async (timeMs: number) => {
         await sleep(timeMs);
       },
@@ -337,17 +340,20 @@ export class HarmonyDevice implements AbstractInterface {
   }
 
   async size(): Promise<Size> {
-    const screenInfo = await this.getScreenSize();
-    return {
-      width: screenInfo.width,
-      height: screenInfo.height,
-    };
+    return (await this.captureScreenshotWithSize()).size;
   }
 
   private remoteScreenshotPath = '/data/local/tmp/ms_screen.jpeg';
   private localScreenshotPath: string | null = null;
 
   async screenshotBase64(): Promise<string> {
+    return (await this.captureScreenshotWithSize()).screenshot;
+  }
+
+  async captureScreenshotWithSize(): Promise<{
+    screenshot: string;
+    size: Size;
+  }> {
     debugDevice('screenshotBase64 begin');
     const hdc = await this.getHdc();
 
@@ -358,26 +364,7 @@ export class HarmonyDevice implements AbstractInterface {
     const maxAttempts = 2;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       // Take screenshot on device (reuse fixed path, no per-frame cleanup needed)
-      const snapshotOutput = await hdc.screenshot(this.remoteScreenshotPath);
-
-      // Update cached screen size from actual screenshot dimensions.
-      // Foldable screens may report different sizes in hidumper vs the actual
-      // active display, so snapshot_display output is the source of truth.
-      const dimMatch = snapshotOutput.match(/width\s+(\d+),\s*height\s+(\d+)/);
-      if (dimMatch) {
-        const w = Number.parseInt(dimMatch[1], 10);
-        const h = Number.parseInt(dimMatch[2], 10);
-        if (
-          this.cachedScreenSize &&
-          (this.cachedScreenSize.width !== w ||
-            this.cachedScreenSize.height !== h)
-        ) {
-          debugDevice(
-            `Screen size changed: ${this.cachedScreenSize.width}x${this.cachedScreenSize.height} -> ${w}x${h}`,
-          );
-          this.cachedScreenSize = { width: w, height: h };
-        }
-      }
+      await hdc.screenshot(this.remoteScreenshotPath);
 
       // Pull to local (overwrites the same local file each time)
       await hdc.fileRecv(this.remoteScreenshotPath, this.localScreenshotPath);
@@ -389,10 +376,21 @@ export class HarmonyDevice implements AbstractInterface {
 
       if (screenshotBuffer && screenshotBuffer.length > 0) {
         debugDevice(`Screenshot captured: ${screenshotBuffer.length} bytes`);
-        return createImgBase64ByFormat(
+        const screenshot = createImgBase64ByFormat(
           'jpeg',
           screenshotBuffer.toString('base64'),
         );
+        const { width, height } = await imageInfoOfBase64(screenshot);
+        if (
+          !Number.isSafeInteger(width) ||
+          !Number.isSafeInteger(height) ||
+          width <= 0 ||
+          height <= 0
+        ) {
+          throw new Error('Invalid screenshot dimensions');
+        }
+        this.cachedScreenSize = { width, height };
+        return { screenshot, size: this.cachedScreenSize };
       }
 
       debugDevice(
@@ -443,7 +441,7 @@ export class HarmonyDevice implements AbstractInterface {
       x = this.lastTapPosition.x;
       y = this.lastTapPosition.y;
     } else {
-      const { width, height } = await this.size();
+      const { width, height } = await this.getScreenSize();
       x = Math.round(width / 2);
       y = Math.round(height / 2);
     }
@@ -508,7 +506,7 @@ export class HarmonyDevice implements AbstractInterface {
       throw new Error('Scroll distance cannot be zero in both directions');
     }
 
-    const { width, height } = await this.size();
+    const { width, height } = await this.getScreenSize();
     const n = scrollQuadrantDivisions;
 
     // end = start - delta: start opposite the direction of finger travel.
@@ -548,12 +546,40 @@ export class HarmonyDevice implements AbstractInterface {
     await hdc.fling(startX, startY, endX, endY, speed ?? defaultFastSwipeSpeed);
   }
 
+  private assertScrollDirection(
+    start: { x: number; y: number },
+    end: { x: number; y: number },
+    direction: 'up' | 'down' | 'left' | 'right',
+    size: Size,
+  ): void {
+    assert(
+      [start.x, start.y, end.x, end.y].every(Number.isFinite) &&
+        start.x >= 0 &&
+        start.x < size.width &&
+        start.y >= 0 &&
+        start.y < size.height,
+      'Scroll origin must be finite and inside the viewport',
+    );
+    // Keep the located origin. A safe-edge clamp must not turn a requested
+    // scroll into a reverse fling (or a stationary gesture).
+    const travel = {
+      down: start.y - end.y,
+      up: end.y - start.y,
+      left: end.x - start.x,
+      right: start.x - end.x,
+    }[direction];
+    assert(
+      Number.isFinite(travel) && travel > 0,
+      `No space to scroll ${direction} from the located point; choose a point farther from the screen edge`,
+    );
+  }
+
   private async scrollInDirection(
     direction: 'up' | 'down' | 'left' | 'right',
     distance?: number,
     startPoint?: Point,
   ): Promise<void> {
-    const { width, height } = await this.size();
+    const { width, height } = await this.getScreenSize();
     const isVertical = direction === 'up' || direction === 'down';
     if (distance === undefined && !startPoint) {
       const { from, to } = resolveDefaultMobileScroll(direction, {
@@ -593,6 +619,10 @@ export class HarmonyDevice implements AbstractInterface {
       } as const;
 
       const end = endPoints[direction];
+      this.assertScrollDirection({ x: sx, y: sy }, end, direction, {
+        width,
+        height,
+      });
       await hdc.fling(sx, sy, end.x, end.y, defaultFastSwipeSpeed);
       return;
     }
@@ -629,7 +659,7 @@ export class HarmonyDevice implements AbstractInterface {
     startPoint?: Point,
   ): Promise<void> {
     if (startPoint) {
-      const { width, height } = await this.size();
+      const { width, height } = await this.getScreenSize();
       const hdc = await this.getHdc();
       const sx = Math.round(startPoint.left);
       const sy = Math.round(startPoint.top);
@@ -642,6 +672,10 @@ export class HarmonyDevice implements AbstractInterface {
       } as const;
 
       const target = flingTargets[direction];
+      this.assertScrollDirection({ x: sx, y: sy }, target, direction, {
+        width,
+        height,
+      });
       await repeat(defaultScrollUntilTimes, () =>
         hdc.fling(sx, sy, target.x, target.y, defaultFastSwipeSpeed),
       );

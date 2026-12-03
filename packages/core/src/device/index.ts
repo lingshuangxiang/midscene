@@ -1,5 +1,6 @@
 import type { ModelRuntime } from '@/ai-model/models';
 import { getMidsceneLocationSchema } from '@/common';
+import { getMidsceneDistanceSchema } from '@/distance-schema';
 import type {
   ActionScrollParam,
   DeviceAction,
@@ -210,6 +211,8 @@ export interface ComputerInputPrimitives extends InputPrimitives {
 export abstract class AbstractInterface {
   abstract interfaceType: string;
 
+  /** Capture a screenshot and its logical coordinate size in one observation. */
+  captureScreenshotWithSize?(): Promise<{ screenshot: string; size: Size }>;
   abstract screenshotBase64(): Promise<string>;
   abstract size(): Promise<Size>;
   abstract actionSpace(): DeviceAction[];
@@ -218,6 +221,7 @@ export abstract class AbstractInterface {
     center: [number, number],
     options?: {
       targetDescription?: string;
+      userContext?: string;
       modelRuntime?: ModelRuntime;
     },
   ): Promise<ElementCacheFeature>;
@@ -723,10 +727,9 @@ export const actionScrollParamSchema = z.object({
     .enum(['down', 'up', 'right', 'left'])
     .default('down')
     .describe(
-      'The direction toward the off-screen content to reveal. "down" reveals content below the current viewport, "up" reveals content above, "right" reveals content to the right, and "left" reveals content to the left. This does not describe the movement direction of the content currently visible on the screen. Only effective when scrollType is "singleAction".',
+      'The direction toward the off-screen content to reveal. Quick mapping: want to see content below the current viewport -> "down"; above -> "up"; to the left -> "left"; to the right -> "right". This does not describe the movement direction of the content currently visible on the screen. Only effective when scrollType is "singleAction".',
     ),
-  distance: z
-    .number()
+  distance: getMidsceneDistanceSchema()
     .positive()
     .nullable()
     .optional()
@@ -853,10 +856,9 @@ function createActionSwipeParamSchema(inputMode: SwipeInputMode) {
       .enum(['up', 'down', 'left', 'right'])
       .optional()
       .describe(
-        `${movementSource === 'finger' ? 'Finger' : 'Pointer'} movement direction. Required together with a positive distance for a relative swipe. Omit when using end.`,
+        `${movementSource === 'finger' ? 'Finger' : 'Pointer'} movement direction. Quick mapping: move the ${movementSource} or content upward -> "up"; downward -> "down"; leftward -> "left"; rightward -> "right". Required together with a positive distance for a relative swipe. Omit when using end.`,
       ),
-    distance: z
-      .number()
+    distance: getMidsceneDistanceSchema()
       .finite()
       .positive()
       .optional()
@@ -1113,12 +1115,11 @@ export const ActionPinchParamSchema = z.object({
     .describe(
       'Pinch direction. "in" = pinch fingers together (zoom out / shrink), "out" = spread fingers apart (zoom in / enlarge).',
     ),
-  distance: z
-    .number()
+  distance: getMidsceneDistanceSchema()
     .positive()
     .optional()
     .describe(
-      'How far each finger moves in pixels. Defaults to a quarter of the shorter screen dimension.',
+      'The amount by which the distance between the two fingers changes, in pixels. Defaults to a quarter of the shorter screen dimension.',
     ),
   duration: z
     .number()
@@ -1145,7 +1146,7 @@ export const defineActionPinch = (config: {
   return defineAction<typeof ActionPinchParamSchema, ActionPinchParam>({
     name: 'Pinch',
     description:
-      'Perform a two-finger pinch gesture. Use direction "in" to pinch fingers together (zoom out), or "out" to spread fingers apart (zoom in). Optionally specify distance for how far each finger moves.',
+      'Perform a two-finger pinch gesture. Use direction "in" to pinch fingers together (zoom out), or "out" to spread fingers apart (zoom in). Optionally specify distance for the amount by which the distance between the two fingers changes.',
     interfaceAlias: 'aiPinch',
     paramSchema: ActionPinchParamSchema,
     sample: {
@@ -1293,8 +1294,8 @@ export function defineActionsFromInputPrimitives(
     actions.push(defineActionPinch({ pinch: touch.pinch, size: options.size }));
   }
 
-  if (system && options.systemActions) {
-    const { systemActions } = options;
+  if (system) {
+    const systemActions = options.systemActions ?? defaultSystemInputActions;
     if (system.backButton && systemActions.backButton) {
       actions.push(
         defineSystemInputAction(systemActions.backButton, system.backButton),
@@ -1399,3 +1400,23 @@ export type {
 } from './device-options';
 
 export { resolveDefaultMobileScroll } from './mobile-scroll';
+
+export * from './input-primitive-map';
+
+export const defaultSystemInputActions = {
+  backButton: {
+    name: 'BackButton',
+    supportedBySystemOne: true,
+    description: 'Trigger the system "back" operation on the device',
+  },
+  homeButton: {
+    name: 'HomeButton',
+    supportedBySystemOne: true,
+    description: 'Go to the home screen of the device',
+  },
+  recentAppsButton: {
+    name: 'RecentAppsButton',
+    supportedBySystemOne: true,
+    description: 'Open the recent apps view of the device',
+  },
+};

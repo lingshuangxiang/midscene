@@ -649,7 +649,7 @@ describe('buildActionDescription and serializeActionDescriptions', () => {
     expect(action.param).toMatchObject({
       direction: {
         description: expect.stringContaining(
-          '"down" reveals content below the current viewport',
+          'want to see content below the current viewport -> "down"',
         ),
       },
     });
@@ -697,11 +697,11 @@ describe('buildActionDescription and serializeActionDescriptions', () => {
           direction:
             type: enum('up', 'down', 'left', 'right')
             optional: true
-            description: Finger movement direction. Required together with a positive distance for a relative swipe. Omit when using end.
+            description: 'Finger movement direction. Quick mapping: move the finger or content upward -> "up"; downward -> "down"; leftward -> "left"; rightward -> "right". Required together with a positive distance for a relative swipe. Omit when using end.'
           distance:
             type: number
             optional: true
-            description: Positive length of the finger movement in pixels. Required together with direction for a relative swipe. Omit when using end.
+            description: Use pixels of the input image for this distance, even when position coordinates are normalized. Positive length of the finger movement in pixels. Required together with direction for a relative swipe. Omit when using end.
           end:
             type: '{ prompt: string /* description of the target element */ }'
             optional: true

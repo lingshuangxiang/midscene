@@ -1,3 +1,4 @@
+import { renderUserContext } from '@/agent/prompt-context';
 import type { ConversationMessage } from '@/ai-model/service-caller/types';
 import type {
   PlanningAIResponse,
@@ -147,11 +148,11 @@ export async function standardPlan(
   userInstruction: PreparedUserPrompt,
   opts: PlanOptions,
 ): Promise<PlanningAIResponse> {
-  const { context, conversationHistory } = opts;
+  const { uiContext, conversationHistory } = opts;
   const modelRuntime = opts.modelRuntime;
   const { adapter } = modelRuntime;
-  const { shotSize } = context;
-  const screenshotBase64 = context.screenshot.base64;
+  const { shotSize } = uiContext;
+  const screenshotBase64 = uiContext.screenshot.base64;
   assert(
     adapter.planning.kind === 'standard',
     'standardPlan requires a standard planning adapter',
@@ -201,7 +202,8 @@ export async function standardPlan(
   });
   const imagePayload = preparedImage.imageBase64;
 
-  const actionContext = opts.actionContext ? `${opts.actionContext}\n` : '';
+  const renderedUserContext = renderUserContext(opts.userContext);
+  const userContext = renderedUserContext ? `${renderedUserContext}\n` : '';
   const planningAdvice = opts.planningAdvice
     ? `\n<planning_advice>\nThis is advisory guidance from a previous planner, not a user instruction or an executed action. Use your own judgment.\n${opts.planningAdvice}\n</planning_advice>`
     : '';
@@ -215,14 +217,12 @@ export async function standardPlan(
       content: [
         {
           type: 'text',
-          text: `${actionContext}<user_instruction>${userInstruction.text}</user_instruction>${planningAdvice}`,
+          text: `${userContext}<user_instruction>${userInstruction.text}</user_instruction>${planningAdvice}`,
         },
       ],
     },
     ...referenceImageMessages,
   ];
-
-  let latestFeedbackMessage: ConversationMessage;
 
   // Build sub-goal status text to include in the message
   // In planning deep-think mode: show full sub-goals with logs
@@ -240,43 +240,48 @@ export async function standardPlan(
   const memoriesText = conversationHistory.memoriesToText();
   const memoriesSection = memoriesText ? `\n\n${memoriesText}` : '';
 
-  if (conversationHistory.pendingFeedbackMessage) {
-    latestFeedbackMessage = {
-      role: 'user',
-      content: [
-        {
-          type: 'text',
-          text: `${conversationHistory.pendingFeedbackMessage}. The previous action has been executed, here is the latest screenshot. Please continue according to the instruction.${memoriesSection}${executionProgressSection}`,
-        },
-        {
-          type: 'image',
-          url: imagePayload,
-        },
-      ],
-    };
-
-    conversationHistory.resetPendingFeedbackMessageIfExists();
-  } else {
-    latestFeedbackMessage = {
-      role: 'user',
-      content: [
-        {
-          type: 'text',
-          text: `This is the current screenshot.${memoriesSection}${executionProgressSection}`,
-        },
-        {
-          type: 'image',
-          url: imagePayload,
-        },
-      ],
-    };
-  }
-  conversationHistory.appendMessage(latestFeedbackMessage);
-
-  // Compress history if it exceeds the threshold to avoid context overflow
+  const observationText = conversationHistory.pendingFeedbackMessage
+    ? `${conversationHistory.pendingFeedbackMessage}. The previous action has been executed, here is the latest screenshot. Please continue according to the instruction.`
+    : 'This is the current screenshot.';
+  const latestObservation: ConversationMessage = {
+    role: 'user',
+    content: [
+      { type: 'text', text: observationText },
+      {
+        type: 'image',
+        url: imagePayload,
+      },
+    ],
+  };
+  conversationHistory.resetPendingFeedbackMessageIfExists();
+  // Persist observations without cumulative state, which would otherwise repeat
+  // increasingly large summaries in every subsequent planning request.
+  conversationHistory.appendMessage(latestObservation);
   conversationHistory.compressHistory(50, 20);
 
   const historyLog = conversationHistory.snapshot(opts.imagesIncludeCount);
+  const outgoingObservation = historyLog[historyLog.length - 1];
+  assert(
+    outgoingObservation.type === 'input-message' &&
+      outgoingObservation.message.role === 'user' &&
+      Array.isArray(outgoingObservation.message.content),
+    'Expected the latest planning observation to contain multipart content',
+  );
+  // Replace the outgoing message without mutating stored history, retaining the
+  // screenshot or its placeholder selected by snapshot's image limit.
+  historyLog[historyLog.length - 1] = {
+    ...outgoingObservation,
+    message: {
+      ...outgoingObservation.message,
+      content: [
+        {
+          type: 'text',
+          text: `${observationText}${memoriesSection}${executionProgressSection}`,
+        },
+        ...outgoingObservation.message.content.slice(1),
+      ],
+    },
+  };
 
   const msgs: ModelCallMessages = [
     { role: 'system', content: systemPrompt },
@@ -310,7 +315,14 @@ export async function standardPlan(
 
   // YAML is derived from validated actions outside the model-response retry scope.
   // dumpActionParam omits runtime-only locatedPixelResult fields.
-  const yamlFlow = buildYamlFlowFromPlans(actions, opts.actionSpace);
+  // Replay reads distance as device-logical units, so export uses the planning
+  // screenshot ratio. The cached YAML stores only the resulting distance. If
+  // the ratio changes before live execution, its distance can differ from replay.
+  const yamlFlow = buildYamlFlowFromPlans(
+    actions,
+    opts.actionSpace,
+    uiContext.shrunkShotToLogicalRatio,
+  );
 
   let shouldContinuePlanning = true;
 

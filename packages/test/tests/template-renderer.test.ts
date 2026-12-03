@@ -7,7 +7,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from '@rstest/core';
 import {
   type TemplateEntry,
   loadTemplateManifest,
@@ -43,7 +43,7 @@ describe('template catalog', () => {
     const manifest = loadTemplateManifest(catalog);
     expect(
       manifest.templates.filter((item) => item.exposure === 'create'),
-    ).toHaveLength(5);
+    ).toHaveLength(6);
     const web = manifest.templates.find((item) => item.id === 'test-web')!;
     const files = renderTemplate(catalog, web, {
       PROJECT_NAME: 'my-web-tests',

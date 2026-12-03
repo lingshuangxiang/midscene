@@ -1,5 +1,5 @@
 import type { RegisteredPlaygroundPlatform } from '@midscene/playground';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, rs } from '@rstest/core';
 import {
   createStudioCorsOptions,
   isAllowedStudioOrigin,
@@ -35,7 +35,7 @@ describe('android runtime CORS policy', () => {
   });
 
   it('rejects non-loopback browser origins', () => {
-    expect(isAllowedStudioOrigin('https://midscenejs.com')).toBe(false);
+    expect(isAllowedStudioOrigin('https://www.midscenejs.com')).toBe(false);
     expect(isAllowedStudioOrigin('http://192.168.1.10:3210')).toBe(false);
     expect(isAllowedStudioOrigin('not-a-url')).toBe(false);
   });
@@ -51,7 +51,7 @@ describe('android runtime CORS policy', () => {
     });
 
     let blockedResult: boolean | undefined;
-    originResolver('https://midscenejs.com', (error, allowed) => {
+    originResolver('https://www.midscenejs.com', (error, allowed) => {
       expect(error).toBeNull();
       blockedResult = allowed;
     });
@@ -180,9 +180,9 @@ describe('playground runtime bootstrap', () => {
   });
 
   it('prepares a Web session with Puppeteer and MJPEG preview metadata', async () => {
-    const cleanupBrowser = vi.fn();
-    const destroyAgent = vi.fn();
-    const launchPuppeteerPage = vi.fn(async () => ({
+    const cleanupBrowser = rs.fn();
+    const destroyAgent = rs.fn();
+    const launchPuppeteerPage = rs.fn(async () => ({
       page: { id: 'puppeteer-page' },
       freeFn: [
         {
@@ -326,7 +326,7 @@ describe('playground runtime bootstrap', () => {
   });
 
   it('prepares Harmony in deferred mode so Studio never exits on device selection', async () => {
-    const harmonyPrepare = vi.fn(
+    const harmonyPrepare = rs.fn(
       async (_options: {
         staticDir?: string;
         deferConnection?: boolean;

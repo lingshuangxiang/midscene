@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from '@rstest/core';
 import {
   buildAndroidDeviceItems,
   buildDeviceSelectionFormValues,
@@ -679,6 +679,8 @@ describe('buildDeviceSelectionFormValues', () => {
       'ios.mjpegUrl': null,
       'ios.mjpegPort': null,
       'ios.sessionId': null,
+      'ios.displayId': null,
+      'ios.defaultActiveApplication': null,
     });
   });
 });

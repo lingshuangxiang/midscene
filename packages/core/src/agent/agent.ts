@@ -100,7 +100,7 @@ import { FileChooserAccepter } from './file-chooser';
 import { Insight } from './insight';
 import { MetricsCollector, type MidsceneUsageMetrics } from './metrics';
 import { AgentProgressBus } from './progress';
-import { buildPromptWithContext } from './prompt-context';
+import { buildPlanningCacheKey } from './prompt-context';
 import { normalizeRecordToReportScreenshot } from './record-to-report';
 import {
   type RunGherkinScenarioOptions,
@@ -174,6 +174,8 @@ type AiActInternalOptions = AiActOptions & {
     prompt?: string;
   };
 };
+
+type AiLocateOptions = LocateOption & { abortSignal?: AbortSignal };
 
 /**
  * Shared input option type for aiInput(), used consistently across
@@ -293,7 +295,7 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
   /** Observers own temporary frame files until their observation is disposed. */
   private ownedObservers = new Set<UIObserverImpl>();
 
-  private get aiContexts(): AgentAIContexts {
+  private get userContexts(): AgentAIContexts {
     if (!this.opts.aiContexts) {
       this.opts.aiContexts = {};
     }
@@ -302,37 +304,40 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
 
   private resolveUserContext(
     apiName: AiApiName,
-    callContext?: string,
+    callUserContext?: string,
   ): string | undefined {
-    if (callContext !== undefined) {
-      return callContext;
+    if (callUserContext !== undefined) {
+      return callUserContext;
     }
 
-    const apiContext = this.opts.aiContexts?.[apiName];
-    if (apiContext !== undefined) {
-      return apiContext;
+    const apiUserContext = this.opts.aiContexts?.[apiName];
+    if (apiUserContext !== undefined) {
+      return apiUserContext;
     }
 
-    const defaultContext = this.opts.aiContexts?.default;
-    if (defaultContext !== undefined) {
-      return defaultContext;
+    const defaultUserContext = this.opts.aiContexts?.default;
+    if (defaultUserContext !== undefined) {
+      return defaultUserContext;
     }
 
     return undefined;
   }
 
-  private withContext<T extends { context?: string }>(
+  private withUserContext<T extends { context?: string }>(
     apiName: AiApiName,
     options?: T,
   ): T | undefined {
-    const resolvedContext = this.resolveUserContext(apiName, options?.context);
-    if (resolvedContext === undefined) {
+    const resolvedUserContext = this.resolveUserContext(
+      apiName,
+      options?.context,
+    );
+    if (resolvedUserContext === undefined) {
       return options;
     }
 
     return {
       ...(options ?? ({} as T)),
-      context: resolvedContext,
+      context: resolvedUserContext,
     };
   }
 
@@ -347,21 +352,8 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
     return this.interface;
   }
 
-  /**
-   * Fails fast for non-web interfaces when the model family is missing.
-   *
-   * Early Midscene web usage allowed running without `modelFamily` and falling
-   * back to a default bbox parser. Non-web users do not have that compatibility
-   * path, so this check helps surface configuration problems before spending a
-   * model call.
-   *
-   * Web flows validate missing locate model family at workflow boundaries:
-   * `Service.locate` throws when aiTap/aiType fallback to the default model for
-   * direct locate, and generic planning throws when aiAct asks a planning model
-   * to return inline locate coordinates. Those checks are intentionally placed
-   * where Midscene knows which model role should provide coordinate parsing.
-   */
-  private assertModelFamilyForNonWebContext() {
+  /** Validate native model configuration at AI boundaries, not screenshot capture. */
+  private assertModelFamilyForNonWeb() {
     if (
       this.interface.interfaceType !== 'puppeteer' &&
       this.interface.interfaceType !== 'playwright' &&
@@ -392,6 +384,7 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
       intent,
       taskType,
     );
+    this.assertModelFamilyForNonWeb();
     return {
       ...runtime,
       codelySessionScope: this.codelySessionScope,
@@ -417,7 +410,8 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
           ),
       },
       (taskType) => this.resolveModelRuntime('insight', taskType),
-      (apiName, callContext) => this.resolveUserContext(apiName, callContext),
+      (apiName, callUserContext) =>
+        this.resolveUserContext(apiName, callUserContext),
       getUIContext,
     );
   }
@@ -571,11 +565,8 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
   }
 
   async getUIContext(action?: ServiceAction): Promise<UIContext> {
-    // Some non-web flows, such as Android, need an Agent instance before they
-    // can call device methods via ADB, so defer missing modelFamily errors
-    // until UI context is actually requested.
-    this.assertModelFamilyForNonWebContext();
-
+    // Screenshot capture also serves deterministic actions and does not need
+    // model configuration. AI paths validate it when resolving their runtime.
     // If page context is frozen, return the frozen context for all actions
     if (this.frozenUIContext) {
       debug('Using frozen page context for action:', action);
@@ -586,7 +577,6 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
     for (let attempt = 0; ; attempt++) {
       try {
         return await commonContextParser(this.interface, {
-          uploadServerUrl: this.modelConfigManager.getUploadTestServerUrl(),
           screenshotShrinkFactor: this.opts.screenshotShrinkFactor,
         });
       } catch (error) {
@@ -711,23 +701,26 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
    * `''` keeps an explicit empty value and therefore prevents an API from using
    * `default`.
    */
-  setAIContext(target: AgentAIContextKey, context: string | undefined): void {
+  setAIContext(
+    target: AgentAIContextKey,
+    userContext: string | undefined,
+  ): void {
     if (!isAgentAIContextKey(target)) {
       throw new TypeError(`Unknown Agent context key: ${String(target)}`);
     }
-    if (context !== undefined && typeof context !== 'string') {
+    if (userContext !== undefined && typeof userContext !== 'string') {
       throw new TypeError('Agent context must be a string or undefined');
     }
 
-    this.aiContexts[target] = context;
+    this.userContexts[target] = userContext;
 
     if (target === 'aiAct') {
-      if (context === undefined) {
+      if (userContext === undefined) {
         this.opts.aiActContext = undefined;
         this.opts.aiActionContext = undefined;
       } else {
-        this.opts.aiActContext = context;
-        this.opts.aiActionContext = context;
+        this.opts.aiActContext = userContext;
+        this.opts.aiActionContext = userContext;
       }
     }
   }
@@ -888,30 +881,25 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
       locateParamStr((opt as any)?.locate || {}),
     );
 
-    // assume all operation in action space is related to locating
-    const locateModel = this.resolveModelRuntime('locate', 'locate');
-    const planningModel = this.resolveModelRuntime('planning', 'planning');
-
+    const locate = () => this.resolveModelRuntime('locate', 'locate');
+    const planning = () => this.resolveModelRuntime('planning', 'planning');
     const { output } = await this.taskExecutor.runPlans(
       title,
       plans,
-      planningModel,
-      locateModel,
+      planning,
+      locate,
       { abortSignal: abortSignal ?? currentYamlSignal(this) },
     );
     return output;
   }
 
-  async aiTap(
-    locatePrompt: TUserPrompt,
-    opt?: LocateOption & { fileChooserAccept?: string | string[] },
-  ): Promise<void> {
+  async aiTap(locatePrompt: TUserPrompt, opt?: LocateOption): Promise<void> {
     await this.withReportOperation(async () => {
       assert(locatePrompt, 'missing locate prompt for tap');
 
       const detailedLocateParam = buildDetailedLocateParam(
         locatePrompt,
-        this.withContext('aiTap', opt),
+        this.withUserContext('aiTap', opt),
       );
 
       const fileChooserAccept = opt?.fileChooserAccept
@@ -934,7 +922,7 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
 
     const detailedLocateParam = buildDetailedLocateParam(
       locatePrompt,
-      this.withContext('aiRightClick', opt),
+      this.withUserContext('aiRightClick', opt),
     );
 
     await this.callActionInActionSpace('RightClick', {
@@ -956,7 +944,7 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
 
     const detailedLocateParam = buildDetailedLocateParam(
       locatePrompt,
-      this.withContext('aiMiddleClick', opt),
+      this.withUserContext('aiMiddleClick', opt),
     );
 
     await this.callActionInActionSpace('MiddleClick', {
@@ -972,7 +960,7 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
 
     const detailedLocateParam = buildDetailedLocateParam(
       locatePrompt,
-      this.withContext('aiDoubleClick', opt),
+      this.withUserContext('aiDoubleClick', opt),
     );
 
     await this.callActionInActionSpace('DoubleClick', {
@@ -985,7 +973,7 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
 
     const detailedLocateParam = buildDetailedLocateParam(
       locatePrompt,
-      this.withContext('aiHover', opt),
+      this.withUserContext('aiHover', opt),
     );
 
     await this.callActionInActionSpace('Hover', {
@@ -1053,7 +1041,7 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
 
     const { locateParam, restParams } = buildDetailedLocateParamAndRestParams(
       locatePrompt,
-      this.withContext('aiInput', opt),
+      this.withUserContext('aiInput', opt),
     );
 
     // Convert value to string to ensure consistency
@@ -1124,7 +1112,7 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
 
     const { locateParam, restParams } = buildDetailedLocateParamAndRestParams(
       locatePrompt || '',
-      this.withContext('aiKeyboardPress', opt),
+      this.withUserContext('aiKeyboardPress', opt),
     );
 
     await this.callActionInActionSpace('KeyboardPress', {
@@ -1205,7 +1193,7 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
 
     const { locateParam, restParams } = buildDetailedLocateParamAndRestParams(
       locatePrompt || '',
-      this.withContext('aiScroll', opt),
+      this.withUserContext('aiScroll', opt),
     );
 
     await this.callActionInActionSpace('Scroll', {
@@ -1224,7 +1212,7 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
   ): Promise<void> {
     const { locateParam, restParams } = buildDetailedLocateParamAndRestParams(
       locatePrompt || '',
-      this.withContext('aiPinch', opt),
+      this.withUserContext('aiPinch', opt),
     );
 
     await this.callActionInActionSpace('Pinch', {
@@ -1241,7 +1229,7 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
 
     const { locateParam, restParams } = buildDetailedLocateParamAndRestParams(
       locatePrompt,
-      this.withContext('aiLongPress', opt),
+      this.withUserContext('aiLongPress', opt),
     );
 
     await this.callActionInActionSpace('LongPress', {
@@ -1258,7 +1246,7 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
 
     const detailedLocateParam = buildDetailedLocateParam(
       locatePrompt,
-      this.withContext('aiClearInput', opt),
+      this.withUserContext('aiClearInput', opt),
     );
 
     await this.callActionInActionSpace('ClearInput', {
@@ -1296,8 +1284,7 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
     const runAiAct = async () => {
       const planningModel = this.resolveModelRuntime('planning', 'planning');
       const locateModel = this.resolveModelRuntime('locate', 'locate');
-      const aiActContext = this.resolveUserContext('aiAct', opt?.context);
-      const cachePrompt = buildPromptWithContext(taskPrompt, aiActContext);
+      const userContext = this.resolveUserContext('aiAct', opt?.context);
       // Resolve the public planning controls at the API boundary. Internal
       // aiAct plumbing only uses effort from this point onward. The explicit
       // effort option takes precedence over deepThink when both are provided.
@@ -1344,14 +1331,22 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
         deepLocate = false;
       }
 
-      const cacheable = opt?.cacheable;
+      // Without planning cache support, the generated action sequence may change
+      // between runs. Disable locate caching for those actions too, keeping one
+      // consistent cache policy for the entire aiAct instead of partial reuse.
+      const aiActCacheable = planningModel.adapter.planning.cacheEnabled
+        ? opt?.cacheable
+        : false;
       const replanningCycleLimit =
         this.resolveReplanningCycleLimit(planningModel);
-      const planCacheEnabled = planningModel.adapter.planning.cacheEnabled;
+      const cachePrompt =
+        this.taskCache && aiActCacheable !== false
+          ? buildPlanningCacheKey(taskPrompt, userContext)
+          : undefined;
       const matchedCache =
-        !planCacheEnabled || cacheable === false
-          ? undefined
-          : this.taskCache?.matchPlanCache(cachePrompt);
+        cachePrompt !== undefined
+          ? this.taskCache?.matchPlanCache(cachePrompt)
+          : undefined;
       let cachedYamlFailed = false;
       if (
         matchedCache?.cacheUsable &&
@@ -1402,8 +1397,8 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
         taskPrompt,
         planningModel,
         locateModel,
-        aiActContext,
-        cacheable,
+        userContext,
+        aiActCacheable,
         replanningCycleLimit,
         effort,
         undefined,
@@ -1413,7 +1408,7 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
       );
 
       // update cache
-      if (this.taskCache && cacheable !== false) {
+      if (this.taskCache && cachePrompt !== undefined) {
         const yamlFlow = cachedYamlFailed ? [] : actionOutput?.yamlFlow;
 
         if (!cachedYamlFailed && !yamlFlow?.length) {
@@ -1552,14 +1547,15 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
    * when available; otherwise, generate an approximate 8x8 compatibility box.
    * Do not rely on rect for strict element boundaries. Prefer center for the target.
    */
-  async aiLocate(prompt: TUserPrompt, opt?: LocateOption) {
+  async aiLocate(prompt: TUserPrompt, opt?: AiLocateOptions) {
+    opt?.abortSignal?.throwIfAborted();
     return this.withReportOperation(() => this.executeLocate(prompt, opt));
   }
 
-  private async executeLocate(prompt: TUserPrompt, opt?: LocateOption) {
+  private async executeLocate(prompt: TUserPrompt, opt?: AiLocateOptions) {
     const locateParam = buildDetailedLocateParam(
       prompt,
-      this.withContext('aiLocate', opt),
+      this.withUserContext('aiLocate', opt),
     );
     assert(locateParam, 'cannot get locate param for aiLocate');
     const locatePlan = locatePlanForLocate(locateParam);
@@ -1572,7 +1568,7 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
       plans,
       planningModel,
       locateModel,
-      opt?.uiContext ? { uiContext: opt.uiContext } : undefined,
+      { uiContext: opt?.uiContext, abortSignal: opt?.abortSignal },
     );
 
     const { element } = output;
@@ -1603,12 +1599,14 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
 
   async aiWaitFor(assertion: TUserPrompt, opt?: AgentWaitForOpt) {
     const modelRuntime = this.resolveModelRuntime('insight', 'boolean');
-    const options = this.withContext('aiWaitFor', opt);
+    const { context: userContext, ...options } =
+      this.withUserContext('aiWaitFor', opt) ?? {};
     await this.withReportOperation(() =>
       this.taskExecutor.waitFor(
         assertion,
         {
           ...options,
+          ...(userContext !== undefined ? { userContext } : {}),
           timeoutMs: options?.timeoutMs || 15 * 1000,
           checkIntervalMs: options?.checkIntervalMs || 3 * 1000,
         },
@@ -1974,10 +1972,10 @@ export class Agent<InterfaceType extends AbstractInterface = AbstractInterface>
    */
   async freezePageContext(): Promise<void> {
     debug('Freezing page context');
-    const context = await this._snapshotContext();
+    const uiContext = await this._snapshotContext();
     // Mark the context as frozen
-    context._isFrozen = true;
-    this.frozenUIContext = context;
+    uiContext._isFrozen = true;
+    this.frozenUIContext = uiContext;
     debug('Page context frozen successfully');
   }
 

@@ -322,7 +322,7 @@ export class Page<
       } catch (error) {
         // Ignore timeout error, continue execution
         console.warn(
-          '[midscene:warning] Waiting for the "navigation" has timed out, but Midscene will continue execution. Please check https://midscenejs.com/faq.html#customize-the-network-timeout for more information on customizing the network timeout',
+          '[midscene:warning] Waiting for the "navigation" has timed out, but Midscene will continue execution. Please check https://www.midscenejs.com/integrate-with-puppeteer#customize-the-network-timeout for more information on customizing the network timeout',
         );
       }
       debugPage('waitForNavigation end');
@@ -351,7 +351,7 @@ export class Page<
       } catch (error) {
         // Ignore timeout error, continue execution
         console.warn(
-          '[midscene:warning] Waiting for the "network idle" has timed out, but Midscene will continue execution. Please check https://midscenejs.com/faq.html#customize-the-network-timeout for more information on customizing the network timeout',
+          '[midscene:warning] Waiting for the "network idle" has timed out, but Midscene will continue execution. Please check https://www.midscenejs.com/integrate-with-puppeteer#customize-the-network-timeout for more information on customizing the network timeout',
         );
       }
       debugPage('waitForNetworkIdle end');
@@ -1039,18 +1039,24 @@ export class Page<
         debugPage(
           `begin mouse drag from ${from.x}, ${from.y} to ${to.x}, ${to.y}`,
         );
-        await (this.underlyingPage as PlaywrightPage).mouse.move(
-          from.x,
-          from.y,
-        );
+        const mouse = this.underlyingPage.mouse;
+        await mouse.move(from.x, from.y);
         await sleep(200);
-        await (this.underlyingPage as PlaywrightPage).mouse.down();
-        await sleep(300);
-        await (this.underlyingPage as PlaywrightPage).mouse.move(to.x, to.y, {
-          steps: 20,
-        });
-        await sleep(500);
-        await (this.underlyingPage as PlaywrightPage).mouse.up();
+        await mouse.down();
+        try {
+          await sleep(300);
+          await mouse.move(to.x, to.y, { steps: 20 });
+          await sleep(500);
+        } catch (error) {
+          await mouse.up().catch((releaseError) => {
+            debugPage(
+              'mouse release after failed drag also failed',
+              releaseError,
+            );
+          });
+          throw error;
+        }
+        await mouse.up();
         await sleep(200);
         debugPage(
           `end mouse drag from ${from.x}, ${from.y} to ${to.x}, ${to.y}`,

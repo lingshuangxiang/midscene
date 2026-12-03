@@ -1,3 +1,4 @@
+import { renderUserContext } from '@/agent/prompt-context';
 import type { PlanFn, PlanOptions } from '../../workflows/planning/types';
 import { prepareJevImage } from './image';
 
@@ -6,7 +7,7 @@ export async function prepareJevPlanningContext(
   options: PlanOptions,
 ) {
   const history = options.conversationHistory;
-  const image = await prepareJevImage(options.context.screenshot.base64);
+  const image = await prepareJevImage(options.uiContext.screenshot.base64);
   const references = await Promise.all(
     instruction.referenceImages.map(async (reference, index) => ({
       key: `reference_${index}`,
@@ -16,7 +17,7 @@ export async function prepareJevPlanningContext(
   );
   const state = {
     goal: instruction.text,
-    context: options.actionContext,
+    context: renderUserContext(options.userContext),
     history: history.historicalLogsToText(),
     memory: history.memoriesToText(),
     feedback: history.pendingFeedbackMessage,

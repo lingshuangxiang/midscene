@@ -4,15 +4,20 @@ import { defineConfig } from '@rspress/core';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 import { pluginClientRedirects } from '@rspress/plugin-client-redirects';
-import { pluginLlms } from '@rspress/plugin-llms';
-import { pluginSitemap } from '@rspress/plugin-sitemap';
+import { isAnchorOutsideMarkdown } from './plugins/anchor-excludes';
+import { pluginGetStartedPages } from './plugins/get-started-pages';
+import { pluginMarkdownOutput } from './plugins/markdown-output';
 import { getGitHubStars } from './scripts/github-stars';
 
-const SITE_URL = 'https://midscenejs.com';
+const SITE_URL = 'https://www.midscenejs.com';
 const FAVICON_URL = `${SITE_URL}/favicon.png`;
 // Bump this version when browsers need to refresh their cached site icon.
 const FAVICON_LINK_URL = `${FAVICON_URL}?v=20260929`;
 const OG_IMAGE_URL = `${SITE_URL}/og-image.png`;
+const GROUNDING_REPORT_BASE_URL =
+  'https://lf3-static.bytednsdoc.com/obj/eden-cn/luljzkpt/ljhwZthlaukjlkulzlp/benchmark/Grounding/report-1795427046466';
+const GROUNDING_BRIEF_URL = `${GROUNDING_REPORT_BASE_URL}/brief-f23ffdf8e3e71483fbb11417418467fd013542781adfbfb7bcec81ba2f2b26f0.html`;
+const GROUNDING_REPORT_URL = `${GROUNDING_REPORT_BASE_URL}/index-c9f13c207d54ccfb475e2627858720189af44efa974fa696e93f771bf89edfb6.html`;
 
 const SEARCH_IDENTITY_JSON_LD = JSON.stringify({
   '@context': 'https://schema.org',
@@ -43,14 +48,23 @@ const SEARCH_IDENTITY_JSON_LD = JSON.stringify({
 });
 
 export default defineConfig(async () => {
+  const isDevelopment = process.env.NODE_ENV === 'development';
+  const groundingBriefOverride = isDevelopment
+    ? process.env.MIDSCENE_GROUNDING_BRIEF_URL
+    : undefined;
+  const groundingReportOverride = isDevelopment
+    ? process.env.MIDSCENE_GROUNDING_REPORT_URL
+    : undefined;
   const githubStars = await getGitHubStars({
     strict: process.env.MIDSCENE_SITE_BUILD === 'true',
     token: process.env.GITHUB_TOKEN,
   });
   return {
     root: path.join(__dirname, 'docs'),
+    siteOrigin: SITE_URL,
     route: {
-      cleanUrls: true,
+      // MDX fragments imported by pages. They are not pages themselves.
+      exclude: ['**/common/**'],
     },
     title: 'Midscene.js - AI UI Automation and E2E Testing',
     description:
@@ -104,7 +118,7 @@ export default defineConfig(async () => {
     ],
     markdown: {
       link: {
-        checkDeadLinks: true,
+        checkAnchors: { excludes: isAnchorOutsideMarkdown },
       },
     },
     mediumZoom: {
@@ -148,7 +162,7 @@ export default defineConfig(async () => {
           items: [
             {
               text: 'Changelog',
-              link: 'https://midscenejs.com/changelog',
+              link: 'https://www.midscenejs.com/changelog',
             },
             {
               text: 'Midscene.js v0.x',
@@ -156,7 +170,7 @@ export default defineConfig(async () => {
             },
             {
               text: 'Midscene.js v1.x',
-              link: 'https://midscenejs.com',
+              link: 'https://www.midscenejs.com',
             },
           ],
         },
@@ -171,10 +185,6 @@ export default defineConfig(async () => {
             link: '/',
           },
           {
-            text: 'The basics',
-            link: '/basics',
-          },
-          {
             text: 'Showcases',
             link: '/showcases',
           },
@@ -182,35 +192,42 @@ export default defineConfig(async () => {
             sectionHeaderText: 'Getting started',
           },
           {
-            text: 'Try the GUI Agent',
-            link: '/quick-start',
+            text: 'Get started',
+            link: '/get-started',
           },
           {
-            text: 'Start with Midscene Test',
-            link: '/midscene-test/use',
-          },
-          {
-            text: 'Control any platform with Skills',
+            text: 'Control with Skills',
             link: '/skills',
           },
           {
             sectionHeaderText: 'Models',
           },
           {
-            text: 'Model selection guide',
+            text: 'Model overview',
             link: '/model-selection',
           },
           {
-            text: 'Use a model API Key',
-            link: '/model-api-setup',
+            text: 'Configure a model',
+            collapsible: true,
+            collapsed: false,
+            items: [
+              {
+                text: 'Use a model API Key',
+                link: '/model-api-setup',
+              },
+              {
+                text: 'Use a ChatGPT subscription',
+                link: '/chatgpt-subscription',
+              },
+              {
+                text: 'Advanced configuration & debugging',
+                link: '/model-config',
+              },
+            ],
           },
           {
-            text: 'Use a ChatGPT subscription',
-            link: '/chatgpt-subscription',
-          },
-          {
-            text: 'Advanced configuration & debugging',
-            link: '/model-config',
+            text: 'Model comparison',
+            link: '/model-comparison',
           },
           {
             sectionHeaderText: 'Platform environment setup',
@@ -220,28 +237,35 @@ export default defineConfig(async () => {
             link: '/platforms/',
           },
           {
-            text: 'Web',
-            link: '/platforms/web',
-          },
-          {
-            text: 'Chrome Bridge',
-            link: '/bridge-mode',
-          },
-          {
-            text: 'Android',
-            link: '/platforms/android',
-          },
-          {
-            text: 'iOS',
-            link: '/platforms/ios',
-          },
-          {
-            text: 'HarmonyOS',
-            link: '/platforms/harmonyos',
-          },
-          {
-            text: 'Desktop',
-            link: '/platforms/desktop',
+            text: 'Set up by platform',
+            collapsible: true,
+            collapsed: false,
+            items: [
+              {
+                text: 'Web',
+                link: '/platforms/web',
+              },
+              {
+                text: 'Chrome Bridge',
+                link: '/bridge-mode',
+              },
+              {
+                text: 'Android',
+                link: '/platforms/android',
+              },
+              {
+                text: 'iOS',
+                link: '/platforms/ios',
+              },
+              {
+                text: 'HarmonyOS',
+                link: '/platforms/harmonyos',
+              },
+              {
+                text: 'Desktop',
+                link: '/platforms/desktop',
+              },
+            ],
           },
           {
             sectionHeaderText: 'Midscene Test',
@@ -300,6 +324,10 @@ export default defineConfig(async () => {
             link: '/integrate-with-playwright',
           },
           {
+            text: 'Integrate with Rstest',
+            link: '/sdk/rstest',
+          },
+          {
             text: 'Integrate with Vitest',
             link: '/sdk/vitest',
           },
@@ -352,6 +380,10 @@ export default defineConfig(async () => {
             link: '/provide-application-knowledge-to-gui-agent',
           },
           {
+            text: 'Connect any UI',
+            link: '/midscene-connect',
+          },
+          {
             text: 'Process report files',
             link: '/consume-report-file',
           },
@@ -360,27 +392,29 @@ export default defineConfig(async () => {
             link: '/advanced/bdd-style-scripts-with-gherkin',
           },
           {
-            text: 'Integrate with any interface',
-            link: '/integrate-with-any-interface',
-          },
-          {
             text: 'Cache AI plans & DOM locators',
             link: '/caching',
           },
+          // A group, not a section header, so it can start collapsed. Rspress
+          // expands it when the current page is one of its items.
           {
-            sectionHeaderText: 'Legacy YAML automation',
-          },
-          {
-            text: 'YAML script runner',
-            link: '/yaml-script-runner',
-          },
-          {
-            text: 'Workflow in YAML format',
-            link: '/automate-with-scripts-in-yaml',
-          },
-          {
-            text: 'Migrate to Midscene Test',
-            link: '/migrate-to-midscene-test',
+            text: 'Legacy YAML automation',
+            collapsible: true,
+            collapsed: true,
+            items: [
+              {
+                text: 'YAML script runner',
+                link: '/yaml-script-runner',
+              },
+              {
+                text: 'Workflow in YAML format',
+                link: '/automate-with-scripts-in-yaml',
+              },
+              {
+                text: 'Migrate to Midscene Test',
+                link: '/migrate-to-midscene-test',
+              },
+            ],
           },
           {
             sectionHeaderText: 'Resources',
@@ -426,10 +460,6 @@ export default defineConfig(async () => {
             link: '/zh/',
           },
           {
-            text: '基本概念',
-            link: '/zh/basics',
-          },
-          {
             text: '案例展示',
             link: '/zh/showcases',
           },
@@ -437,35 +467,42 @@ export default defineConfig(async () => {
             sectionHeaderText: '开始使用',
           },
           {
-            text: '快速体验 GUI Agent',
-            link: '/zh/quick-start',
+            text: '开始使用',
+            link: '/zh/get-started',
           },
           {
-            text: '创建 Midscene Test E2E 项目',
-            link: '/zh/midscene-test/use',
-          },
-          {
-            text: '使用 Skills 控制任意平台',
+            text: '使用 Skills 控制',
             link: '/zh/skills',
           },
           {
             sectionHeaderText: '模型',
           },
           {
-            text: '模型选择指南',
+            text: '模型概览',
             link: '/zh/model-selection',
           },
           {
-            text: '使用模型 API Key',
-            link: '/zh/model-api-setup',
+            text: '配置模型',
+            collapsible: true,
+            collapsed: false,
+            items: [
+              {
+                text: '使用模型 API Key',
+                link: '/zh/model-api-setup',
+              },
+              {
+                text: '使用 ChatGPT 订阅',
+                link: '/zh/chatgpt-subscription',
+              },
+              {
+                text: '高级配置与调试',
+                link: '/zh/model-config',
+              },
+            ],
           },
           {
-            text: '使用 ChatGPT 订阅',
-            link: '/zh/chatgpt-subscription',
-          },
-          {
-            text: '高级配置与调试',
-            link: '/zh/model-config',
+            text: '模型对比',
+            link: '/zh/model-comparison',
           },
           {
             sectionHeaderText: '平台环境配置',
@@ -475,28 +512,35 @@ export default defineConfig(async () => {
             link: '/zh/platforms/',
           },
           {
-            text: 'Web',
-            link: '/zh/platforms/web',
-          },
-          {
-            text: 'Chrome Bridge',
-            link: '/zh/bridge-mode',
-          },
-          {
-            text: 'Android',
-            link: '/zh/platforms/android',
-          },
-          {
-            text: 'iOS',
-            link: '/zh/platforms/ios',
-          },
-          {
-            text: 'HarmonyOS',
-            link: '/zh/platforms/harmonyos',
-          },
-          {
-            text: '桌面端',
-            link: '/zh/platforms/desktop',
+            text: '按平台配置',
+            collapsible: true,
+            collapsed: false,
+            items: [
+              {
+                text: 'Web',
+                link: '/zh/platforms/web',
+              },
+              {
+                text: 'Chrome Bridge',
+                link: '/zh/bridge-mode',
+              },
+              {
+                text: 'Android',
+                link: '/zh/platforms/android',
+              },
+              {
+                text: 'iOS',
+                link: '/zh/platforms/ios',
+              },
+              {
+                text: 'HarmonyOS',
+                link: '/zh/platforms/harmonyos',
+              },
+              {
+                text: '桌面端',
+                link: '/zh/platforms/desktop',
+              },
+            ],
           },
           {
             sectionHeaderText: 'Midscene Test',
@@ -555,6 +599,10 @@ export default defineConfig(async () => {
             link: '/zh/integrate-with-playwright',
           },
           {
+            text: '接入 Rstest',
+            link: '/zh/sdk/rstest',
+          },
+          {
             text: '接入 Vitest',
             link: '/zh/sdk/vitest',
           },
@@ -607,6 +655,10 @@ export default defineConfig(async () => {
             link: '/zh/provide-application-knowledge-to-gui-agent',
           },
           {
+            text: '接入任意界面',
+            link: '/zh/midscene-connect',
+          },
+          {
             text: '处理报告文件',
             link: '/zh/consume-report-file',
           },
@@ -615,27 +667,29 @@ export default defineConfig(async () => {
             link: '/zh/advanced/bdd-style-scripts-with-gherkin',
           },
           {
-            text: '与任意界面集成',
-            link: '/zh/integrate-with-any-interface',
-          },
-          {
             text: '缓存 AI 规划与 DOM 定位',
             link: '/zh/caching',
           },
+          // A group, not a section header, so it can start collapsed. Rspress
+          // expands it when the current page is one of its items.
           {
-            sectionHeaderText: '旧版 YAML 自动化',
-          },
-          {
-            text: 'YAML 脚本运行器',
-            link: '/zh/yaml-script-runner',
-          },
-          {
-            text: 'YAML 格式的工作流',
-            link: '/zh/automate-with-scripts-in-yaml',
-          },
-          {
-            text: '迁移到 Midscene Test',
-            link: '/zh/migrate-to-midscene-test',
+            text: '旧版 YAML 自动化',
+            collapsible: true,
+            collapsed: true,
+            items: [
+              {
+                text: 'YAML 脚本运行器',
+                link: '/zh/yaml-script-runner',
+              },
+              {
+                text: 'YAML 格式的工作流',
+                link: '/zh/automate-with-scripts-in-yaml',
+              },
+              {
+                text: '迁移到 Midscene Test',
+                link: '/zh/migrate-to-midscene-test',
+              },
+            ],
           },
           {
             sectionHeaderText: '资源',
@@ -699,6 +753,12 @@ export default defineConfig(async () => {
         preEntry: ['./theme/tailwind.css'],
         define: {
           __MIDSCENE_GITHUB_STARS__: JSON.stringify(githubStars),
+          __MIDSCENE_GROUNDING_BRIEF_URL__: JSON.stringify(
+            groundingBriefOverride ?? GROUNDING_BRIEF_URL,
+          ),
+          __MIDSCENE_GROUNDING_REPORT_URL__: JSON.stringify(
+            groundingReportOverride ?? GROUNDING_REPORT_URL,
+          ),
         },
       },
       html: {
@@ -723,36 +783,15 @@ export default defineConfig(async () => {
     },
     lang: 'en',
     plugins: [
-      pluginLlms([
-        {
-          llmsTxt: {
-            name: 'llms.txt',
-          },
-          llmsFullTxt: {
-            name: 'llms-full.txt',
-          },
-          include: ({ page }) => page.lang === 'en',
-        },
-        {
-          llmsTxt: {
-            name: 'zh/llms.txt',
-          },
-          llmsFullTxt: {
-            name: 'zh/llms-full.txt',
-          },
-          include: ({ page }) => page.lang === 'zh',
-        },
-      ]),
-      pluginSitemap({
-        siteUrl: 'https://midscenejs.com',
-      }),
+      pluginGetStartedPages(),
+      pluginMarkdownOutput(),
       pluginClientRedirects({
         redirects: [
           { from: '^/zh$', to: '/zh/' },
           ...['', '/zh'].flatMap((locale) => [
             {
               from: `^${locale}/sdk(?:/index(?:\\.html)?|\\.html)?/?$`,
-              to: `${locale}/basics#choose-your-path`,
+              to: `${locale}/#next-steps`,
             },
             {
               from: `^${locale}/(?:introduction(?:\\.html)?/?|index\\.html)$`,
@@ -763,6 +802,7 @@ export default defineConfig(async () => {
               to: `${locale}/reference/`,
             },
             ...[
+              ['basics', '#core-instructions'],
               ['reporting', 'consume-report-file'],
               ['model-strategy', 'model-selection'],
               ['model-common-config', 'model-api-setup'],
@@ -771,9 +811,10 @@ export default defineConfig(async () => {
                 'model-config#verify-model-connectivity',
               ],
               ['cli', 'yaml-script-runner'],
+              ['quick-start', 'get-started?scene=playground&platform=web'],
               [
                 'blog-programming-practice-using-structured-api',
-                'basics#javascript-orchestration',
+                '#core-instructions',
               ],
             ].map(([previous, current]) => ({
               from: `^${locale}/${previous}(?:\\.html)?/?$`,
@@ -920,11 +961,11 @@ export default defineConfig(async () => {
           },
           {
             from: '^/blog-use-javascript-to-optimize-ai-automation-code(?:\\.html)?/?$',
-            to: '/basics#javascript-orchestration',
+            to: '/#core-instructions',
           },
           {
             from: '^/use-javascript-to-optimize-ai-automation-code(?:\\.html)?/?$',
-            to: '/basics#javascript-orchestration',
+            to: '/#core-instructions',
           },
           {
             from: '^/bridge-mode-by-chrome-extension(?:\\.html)?/?$',
@@ -948,7 +989,7 @@ export default defineConfig(async () => {
           },
           {
             from: '^/quick-experience(?:\\.html)?/?$',
-            to: '/quick-start#chrome-extension',
+            to: '/get-started?scene=playground&platform=web',
           },
           {
             from: '^/quick-experience-with-android(?:\\.html)?/?$',
@@ -988,7 +1029,7 @@ export default defineConfig(async () => {
           },
           {
             from: '^/zh/quick-experience(?:\\.html)?/?$',
-            to: '/zh/quick-start#chrome-extension',
+            to: '/zh/get-started?scene=playground&platform=web',
           },
           {
             from: '^/zh/batch-yaml(?:\\.html)?/?$',
@@ -1012,11 +1053,11 @@ export default defineConfig(async () => {
           },
           {
             from: '^/zh/blog-use-javascript-to-optimize-ai-automation-code(?:\\.html)?/?$',
-            to: '/zh/basics#javascript-orchestration',
+            to: '/zh/#core-instructions',
           },
           {
             from: '^/zh/use-javascript-to-optimize-ai-automation-code(?:\\.html)?/?$',
-            to: '/zh/basics#javascript-orchestration',
+            to: '/zh/#core-instructions',
           },
           {
             from: '^/zh/bridge-mode-by-chrome-extension(?:\\.html)?/?$',

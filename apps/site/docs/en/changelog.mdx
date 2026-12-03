@@ -2,6 +2,216 @@
 
 {/* release-notes:start */}
 
+## v1.19.0
+
+### Highlights
+
+#### Grounding Benchmark for Model Selection
+
+In real-world E2E testing, the primary bottleneck is rarely long-horizon planning—it is **grounding** (accurately locating target UI elements on screen). To solve this model-selection challenge, this release introduces the **Midscene Grounding Benchmark** (`packages/benchmark-grounding`) and a comprehensive [Model Comparison](https://www.midscenejs.com/model-comparison) guide covering **35 models across 10 model families**:
+
+- **Closer to real-world E2E experience**: Evaluates Midscene's `aiLocate()` capability across 200 web and mobile test cases (visual perception, semantic/relative positioning, logical reasoning, and refusal checks), measuring Accuracy, Performance (latency), Economy (cases per dollar), and Balance.
+- **Resolution-aware cost estimator**: Estimate grounding token usage and API cost by platform and screenshot resolution directly on the homepage and comparison page.
+- **Open-source & reproducible**: All 200 test cases and the evaluation code are open-sourced in [packages/benchmark-grounding](https://github.com/web-infra-dev/midscene/tree/main/packages/benchmark-grounding). You can reproduce the benchmark locally on your own models via `@midscene/cli` (`model benchmark-grounding`) and merge your results into the official report.
+
+#### Midscene Connect (`@midscene/connect`): Connect Any UI
+
+We are introducing `@midscene/connect` to streamline connecting any screen or custom hardware to Midscene—such as robotic arms, capture cards with HID modules, in-vehicle displays, IoT devices, or remote machines:
+
+- **Define a device in one `.mjs` file**: Provide a `screenshot` source (PNG/JPEG Buffer, data URL, or base64) alongside built-in input primitives (`tap`, `swipe`, `typeText`, etc.) or custom parameterized actions.
+- **Serve over HTTP with live preview**: Start a device server with `midscene-connect`, inspect the live screen in Playground, and explore endpoints via built-in OpenAPI/Swagger UI.
+- **Full SDK & `@midscene/test` integration**: Connect from Node.js/TypeScript (`@midscene/connect`), run YAML test suites, or scaffold a new project with `midscene-test create --platform connect`. See the [Connect any UI guide](https://www.midscenejs.com/midscene-connect).
+
+#### Redesigned Midscene Test Report Experience
+
+This release refactors the Midscene Test HTML report across both the Overview page and the case report page for clearer inspection and faster debugging:
+
+- **Overview page**: Reorganized run summaries, project breakdowns, and case step hierarchies, with an `Overview` breadcrumb in the header to jump back anytime.
+- **Report detail page**: Redesigned the report header, step timeline, and execution detail views, added a light/dark theme toggle, and unified context naming and display in the detail side panel.
+- **Keyboard shortcuts**: Switch between cases (`j` / `k`), step through actions (`↑` / `↓`), and return to the Overview page (`Esc`) directly from the keyboard.
+
+### Changes
+
+#### Features 🎉
+* feat(report): refine studio layout and report navigation by @xiong35 in https://github.com/web-infra-dev/midscene/pull/3449
+* feat(cli): add grounding benchmark dataset and evaluation workflow by @LawisChen in https://github.com/web-infra-dev/midscene/pull/3403
+* feat(connect): add @midscene/connect to serve any device over HTTP by @ottomao in https://github.com/web-infra-dev/midscene/pull/3430
+* feat(workflow): include localized highlights in Feishu release notifications by @yuyutaotao in https://github.com/web-infra-dev/midscene/pull/3454
+
+#### Fixes 🐞
+* fix(ios): target the selected display in split view by @quanru in https://github.com/web-infra-dev/midscene/pull/3442
+
+#### Refactors ♻️
+* refactor(core): unify internal user context naming and report display by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3441
+
+#### Documentation 📖
+* docs(site): homepage narrative by @ottomao in https://github.com/web-infra-dev/midscene/pull/3456
+* docs(site): update docs by @yuyutaotao in https://github.com/web-infra-dev/midscene/pull/3457
+
+#### Testing 🧪
+* test(web-integration): reduce visual ambiguity in caret insertion fixture by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3448
+
+**Full Changelog**: https://github.com/web-infra-dev/midscene/compare/v1.18.3...v1.19.0
+
+## v1.18.3
+
+### Changes
+
+#### Fixes 🐞
+* fix(ios): allow located input when WDA cannot identify focus by @KyungLip in https://github.com/web-infra-dev/midscene/pull/3395
+* fix(core): normalize legacy YAML reference images into locate prompts by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3419
+* fix(workflow): leave room for retries in AI unit tests by @quanru in https://github.com/web-infra-dev/midscene/pull/3436
+* fix(test): preserve UTF-8 across terminal writes by @charles-ycg in https://github.com/web-infra-dev/midscene/pull/3425
+* fix(test): allow whitespace in `${{ NAME }}` and reject malformed references by @4yDX3906 in https://github.com/web-infra-dev/midscene/pull/3432
+* fix(harmony): align observation size with the captured viewport by @jiezhnust in https://github.com/web-infra-dev/midscene/pull/3408
+
+#### Refactors ♻️
+* refactor(core): assemble context and task prompts at model boundaries by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3429
+
+#### Documentation 📖
+* docs(site): brand resource by @yuyutaotao in https://github.com/web-infra-dev/midscene/pull/3426
+* docs(site): update vision-driven E2E messaging in README and homepage by @ottomao in https://github.com/web-infra-dev/midscene/pull/3435
+
+#### Testing 🧪
+* test(web-integration): clarify typeOnly input assertion by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3437
+
+#### New Contributors
+* @KyungLip made their first contribution in https://github.com/web-infra-dev/midscene/pull/3395
+* @charles-ycg made their first contribution in https://github.com/web-infra-dev/midscene/pull/3425
+* @4yDX3906 made their first contribution in https://github.com/web-infra-dev/midscene/pull/3432
+* @jiezhnust made their first contribution in https://github.com/web-infra-dev/midscene/pull/3408
+
+**Full Changelog**: https://github.com/web-infra-dev/midscene/compare/v1.18.2...v1.18.3
+
+## v1.18.2
+
+### Changes
+
+#### Features 🎉
+* feat(android): expose an optional scrcpy encoder frame-rate hint by @quanruzhuoxiu in https://github.com/web-infra-dev/midscene/pull/3416
+
+#### Fixes 🐞
+* fix(core): scale model scroll distances from input image pixels by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3392
+* fix(site): use www documentation domain and repair outdated links by @yuyutaotao in https://github.com/web-infra-dev/midscene/pull/3412
+* fix(core): reuse Jev reference images across planning rounds by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3407
+* fix(core): distinguish request and parse retry counts by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3417
+* fix(core): honor planner cache policy throughout aiAct by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3418
+
+#### Refactors ♻️
+* refactor(core): reuse OpenRouter detection for Jev by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3405
+* refactor(core): clarify UI context naming by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3410
+
+#### Documentation 📖
+* docs(site): document Ling 3.2 Flash model configuration by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3406
+
+**Full Changelog**: https://github.com/web-infra-dev/midscene/compare/v1.18.1...v1.18.2
+
+## v1.18.1
+
+### Changes
+
+#### Features 🎉
+* feat(core): add observe test runner node by @codeestX in https://github.com/web-infra-dev/midscene/pull/3393
+
+#### Fixes 🐞
+* fix(core): unwrap Qwen3 locate response arrays by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3400
+
+#### Documentation 📖
+* docs(site): add Hy4 flash to model configuration by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3399
+
+**Full Changelog**: https://github.com/web-infra-dev/midscene/compare/v1.18.0...v1.18.1
+
+## v1.18.0
+
+### Highlights
+
+#### Many new model integrations
+
+This release includes support for three models for UI automation:
+
+- **Qwen4-Max** (`qwen4-max`), with model family `qwen4`. [Qwen configuration guide](https://www.midscenejs.com/model-api-setup#qwen)
+- **Tencent Hunyuan 4** (`hy4`), with model family `tencent-hy`. [Tencent Hunyuan configuration guide](https://www.midscenejs.com/model-api-setup#tencent-hy)
+- **StepFun Step 3.7 Flash** (`step-3.7-flash`), with model family `step`. [StepFun configuration guide](https://www.midscenejs.com/model-api-setup#stepfun)
+
+### Changes
+
+#### Features 🎉
+* feat(core): add OpenRouter reasoning parameter support by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3375
+* feat(core): add StepFun model adapter by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3391
+* feat(core): add Qwen4 model adapter by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3397
+
+#### Fixes 🐞
+* fix(test): keep failure frames from the project's own packages folders by @gjreddy in https://github.com/web-infra-dev/midscene/pull/3377
+* fix(test): escape Case and project names in the GitHub job summary by @gjreddy in https://github.com/web-infra-dev/midscene/pull/3378
+* fix(core): clarify pinch distance semantics and API distance documentation by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3386
+* fix(core): include execution ID in Jev requests by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3389
+
+#### Refactors ♻️
+* refactor(core): centralize OpenRouter reasoning parameters by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3388
+
+#### Documentation 📖
+* docs(site): homepage copy clarity by @yuyutaotao in https://github.com/web-infra-dev/midscene/pull/3382
+* docs(site): align Android preparation Node.js requirement by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3383
+* docs(site): add Tencent HY API setup and model cards by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3372
+* docs(site): add Browser Use as a CDP WebSocket URL source by @gregpr07 in https://github.com/web-infra-dev/midscene/pull/3289
+* docs(site): clarify model initialization config overrides by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3387
+
+#### Other Changes
+* revert(report): remove animated webp report poc by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3390
+
+#### New Contributors
+* @gregpr07 made their first contribution in https://github.com/web-infra-dev/midscene/pull/3289
+
+**Full Changelog**: https://github.com/web-infra-dev/midscene/compare/v1.17.8...v1.18.0
+
+## v1.17.8
+
+### Changes
+
+#### Features 🎉
+* feat(core): add Tencent HY model adapter by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3362
+* feat(test): remove automatic credential redaction from run artifacts by @xiong35 in https://github.com/web-infra-dev/midscene/pull/3371
+* feat(badge): support skipped test counts by @yuyutaotao in https://github.com/web-infra-dev/midscene/pull/3380
+
+#### Fixes 🐞
+* fix(webdriver): enforce request timeout through response body reads by @quanru in https://github.com/web-infra-dev/midscene/pull/3232
+* fix(web-integration): honor explicit slow swipe durations by @quanru in https://github.com/web-infra-dev/midscene/pull/3243
+* fix(core): clarify aiScroll node locator guidance by @codeestX in https://github.com/web-infra-dev/midscene/pull/3353
+* fix(core): update vulnerable runtime dependencies by @quanru in https://github.com/web-infra-dev/midscene/pull/3356
+* fix(badge): don't round a pass rate with failures to 100% by @gjreddy in https://github.com/web-infra-dev/midscene/pull/3343
+* fix(test): show paths literally in the GitHub job summary by @gjreddy in https://github.com/web-infra-dev/midscene/pull/3334
+* fix(workflow): upgrade security dependencies without overrides by @quanru in https://github.com/web-infra-dev/midscene/pull/3358
+* fix(android): measure planning-frame age after clock recalibration by @wannT-1 in https://github.com/web-infra-dev/midscene/pull/3364
+* fix(android): keep the reset packet count in the post-reset timeout error by @gjreddy in https://github.com/web-infra-dev/midscene/pull/3363
+* fix(core): handle GPT image-edge bboxes and separate coordinate semantics by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3368
+* fix(test): omit misleading badges for failed runs by @quanru in https://github.com/web-infra-dev/midscene/pull/3370
+* fix(test): keep parentheses in the file path of a failure frame by @gjreddy in https://github.com/web-infra-dev/midscene/pull/3369
+* fix(ios): bound scroll gestures and propagate boundary failures by @quanru in https://github.com/web-infra-dev/midscene/pull/3253
+* fix(harmony): reject reversed and stationary edge scrolls by @quanru in https://github.com/web-infra-dev/midscene/pull/3241
+* fix(android): reject scrolls without room to move by @quanru in https://github.com/web-infra-dev/midscene/pull/3242
+* fix(core): add quick mappings for scroll and swipe directions by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3156
+* fix(core): deduplicate cumulative planning context by @quanru in https://github.com/web-infra-dev/midscene/pull/3254
+* fix(test): keep project config stable when filtering test paths by @gjreddy in https://github.com/web-infra-dev/midscene/pull/3332
+* fix(web-integration): improve static report playground execution by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3090
+* fix(core): preserve invalid System One responses in reports by @EAGzzyCSL in https://github.com/web-infra-dev/midscene/pull/3379
+
+#### Documentation 📖
+* docs(site): add interactive get started guide by @ottomao in https://github.com/web-infra-dev/midscene/pull/3335
+* docs(site): clarify MobileWorld GUI-only scope by @simplyme0823 in https://github.com/web-infra-dev/midscene/pull/2901
+
+#### Testing 🧪
+* test(workflow): finish migration to rstest and document SDK integration by @quanru in https://github.com/web-infra-dev/midscene/pull/3359
+* test(android): isolate anonymous release asset fallback from CI tokens by @xiong35 in https://github.com/web-infra-dev/midscene/pull/3381
+
+#### CI & Chore ⚙️
+* chore(workflow): track midscene-action  v1 tag by @await-ovo in https://github.com/web-infra-dev/midscene/pull/3350
+
+#### New Contributors
+* @gjreddy made their first contribution in https://github.com/web-infra-dev/midscene/pull/3343
+* @wannT-1 made their first contribution in https://github.com/web-infra-dev/midscene/pull/3364
+
+**Full Changelog**: https://github.com/web-infra-dev/midscene/compare/v1.17.7...v1.17.8
+
 ## v1.17.7
 
 ### Changes
@@ -131,13 +341,13 @@
 
 #### Use your ChatGPT subscription
 
-Authorize Midscene through Sign in with ChatGPT (SIWC) to call GPT models using your ChatGPT subscription allowance. The video below demonstrates the browser extension's sign-in and authorization flow. See [Use your ChatGPT subscription](https://midscenejs.com/chatgpt-subscription) for setup instructions.
+Authorize Midscene through Sign in with ChatGPT (SIWC) to call GPT models using your ChatGPT subscription allowance. The video below demonstrates the browser extension's sign-in and authorization flow. See [Use your ChatGPT subscription](https://www.midscenejs.com/chatgpt-subscription) for setup instructions.
 
 <video src="https://lf3-static.bytednsdoc.com/obj/eden-cn/luljzkpt/ljhwZthlaukjlkulzlp/showcases/siwc/siwc-chrome-auth.mp4" controls></video>
 
 #### Experimental Jev 1.14 support
 
-Jev can handle planning, localization, and judgments, working with a general-purpose default model for tasks such as text input. See the [Jev configuration guide](https://midscenejs.com/model-api-setup#jev) for setup instructions and limitations.
+Jev can handle planning, localization, and judgments, working with a general-purpose default model for tasks such as text input. See the [Jev configuration guide](https://www.midscenejs.com/model-api-setup#jev) for setup instructions and limitations.
 
 The following measurements come from a single run of each demo. A step means one model call; latency excludes page actions and waits. Costs are in USD, calculated at $0.042 per million Jev input tokens, with output tokens free of charge.
 
@@ -256,7 +466,7 @@ The following measurements **cover Jev only and exclude DeepSeek**:
 
 #### Jev 1.4 support: faster, lower-cost visual E2E testing
 
-Midscene now supports Jev 1.4, continuing our focus on visual understanding to drive UI automation. With this integration, developers can experience faster, lower-cost E2E testing. See the [Jev configuration guide](https://midscenejs.com/model-common-config#jev) for setup instructions and the current experimental limitations.
+Midscene now supports Jev 1.4, continuing our focus on visual understanding to drive UI automation. With this integration, developers can experience faster, lower-cost E2E testing. See the [Jev configuration guide](https://www.midscenejs.com/model-common-config#jev) for setup instructions and the current experimental limitations.
 
 In the tile-matching game test shown in the demo below, 28 model calls were made, with model inference averaging **393.57 ms (approximately 0.39 seconds) per call**. Each call averaged **5,025 input tokens** and **67 output tokens**, at a model cost of approximately **$0.000211 per call**. This is calculated at $0.042 per million input tokens, with output tokens free of charge.
 
@@ -1355,7 +1565,7 @@ Plus these real-world showcases:
 * [iOS Automation - Auto-like the first @midscene_ai tweet](./showcases#ios)
 * [Android Automation - DCar: Xiaomi SU7 specs](./showcases#android)
 * [Android Automation - Booking a hotel for Christmas](./showcases#android)
-* [MCP Integration - Midscene MCP UI prepatch release](./showcases#mcp)
+* [MCP Integration - Midscene MCP UI prepatch release](./showcases)
 
 Some community developers have successfully built on Midscene's capability to [integrate with any interface](./integrate-with-any-interface), extending it with a robotic arm plus vision and voice models for in-vehicle large-screen testing scenarios. See the video below.
 
@@ -1629,7 +1839,7 @@ Based on the introduction of [Rslib](https://github.com/web-infra-dev/rslib) in 
 ## v0.24 - MCP for Android automation
 
 ### MCP for Android automation
-- You can now use Midscene MCP to automate Android apps, just like you use it for web apps. Read more: [MCP for Android Automation](./mcp#android-device-management)
+- You can now use Midscene MCP to automate Android apps, just like you use it for web apps. Read more: [MCP for Android Automation](./mcp)
 
 ### Optimization
 - For Mac platform Puppeteer, a double input clearing mechanism has been added to ensure that the input box is cleared before input
@@ -1778,7 +1988,7 @@ Read more: [API documentation](./reference/#agent_unstablelogcontent)
 
 By default, `dotenv` does not override the global environment variables in the `.env` file. If you want to override, you can use the `--dotenv-override` option.
 
-Read more: [Use YAML-based Automation Scripts](./automate-with-scripts-in-yaml.mdx#use-env-file-to-override-global-environment-variables)
+Read more: [YAML script runner](./yaml-script-runner#configure-environment-variables-with-env)
 
 ### Reduce report file size
 
@@ -1944,13 +2154,13 @@ Refactor cache file format from json to yaml, improve readability.
 
 <video src="https://lf3-static.bytednsdoc.com/obj/eden-cn/ozpmyhn_lm_hymuPild/ljhwZthlaukjlkulzlp/midscene/en-midscene-mcp-Sauce-Demo.mp4" controls/>
 
-Read more: [MCP](./mcp#choosing-your-environment)
+Read more: [MCP](./mcp)
 
 ### Support structured API for agent
 
 APIs: `aiBoolean`, `aiNumber`, `aiString`, `aiLocate`
 
-Read more: [Use JavaScript to Optimize the AI Automation Code](./basics#javascript-orchestration)
+Read more: [Use JavaScript to Optimize the AI Automation Code](./#core-instructions)
 
 ## v0.15 - Android automation unlocked!
 
@@ -2066,7 +2276,7 @@ Documentation: [Use Chrome Extension to Experience Midscene](./bridge-mode.mdx)
 
 Through the Midscene browser extension, you can run Midscene on any page, without writing any code.
 
-Experience it now 👉: [Use Chrome Extension to Experience Midscene](./quick-start#chrome-extension)
+Experience it now 👉: [Use Chrome Extension to Experience Midscene](./platforms/web#chrome-extension)
 
 <video src="https://lf3-static.bytednsdoc.com/obj/eden-cn/nupipfups/Midscene/Midscene_extension.mov" controls/>
 

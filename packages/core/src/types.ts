@@ -12,7 +12,7 @@ import type {
 } from '@midscene/shared/types';
 import type OpenAI from 'openai';
 import type { z } from 'zod';
-import type { TUserPrompt } from './common';
+import type { TMultimodalPrompt, TUserPrompt } from './common';
 import type { ScreenshotItem } from './screenshot-item';
 import type {
   DetailedLocateParam,
@@ -62,7 +62,9 @@ export type AIUsageInfo = Record<string, any> & {
   /** Request duration including all attempts and retry waits, excluding preparation, in milliseconds. */
   total_time_cost?: number;
   /** Request retries performed within this call; excludes semantic parse retries. */
-  retry_count?: number;
+  request_retry_count?: number;
+  /** Additional model calls caused by parsing failures before this call in the current parse loop. */
+  parse_retry_count?: number;
   /** Actual protocol used for the model call, resolved by Midscene. */
   request_kind?:
     | 'chat-completion'
@@ -722,7 +724,7 @@ export interface IExecutionDump extends DumpMeta {
   name: string;
   description?: string;
   tasks: ExecutionTask[];
-  aiActContext?: string;
+  userContext?: string;
 }
 
 /*
@@ -747,10 +749,10 @@ export type ExecutionTaskInsightLocate =
 /*
 task - service-query
 */
-export interface ExecutionTaskInsightQueryParam {
+export interface ExecutionTaskInsightQueryParam extends TMultimodalPrompt {
   dataDemand: ServiceExtractParam;
   domIncluded?: boolean | 'visible-only';
-  context?: string;
+  userContext?: string;
 }
 
 export interface ExecutionTaskInsightQueryOutput {
@@ -816,7 +818,7 @@ export interface ExecutionTaskPlanningParam {
   userInstruction: TUserPrompt;
   userInstructionDisplay?: string;
   replanningCycleLimit?: number;
-  aiActContext?: string;
+  userContext?: string;
   imagesIncludeCount?: number;
   effort?: AiActEffort;
   subGoalStatus?: string;

@@ -1,5 +1,4 @@
 import type { IModelConfig, TModelFamily } from '@midscene/shared/env';
-import { getDebug } from '@midscene/shared/logger';
 import { ResolvedModelAdapter } from '../model-adapter/resolve';
 import type {
   ModelAdapter,
@@ -18,6 +17,8 @@ import { jevAdapters } from './jev/adapter';
 import { kimiAdapters } from './kimi';
 import { mimoAdapters } from './mimo';
 import { qwenAdapters } from './qwen';
+import { stepFunAdapters } from './stepfun';
+import { tencentHyAdapters } from './tencent-hy';
 import { uiTarsAdapters } from './ui-tars/adapter';
 
 export const MODEL_ADAPTER_CONFIGS = {
@@ -25,6 +26,7 @@ export const MODEL_ADAPTER_CONFIGS = {
   // underlying model vendor. Uses the standard normalized-1000 bbox codec.
   'codely-vl': {},
   ...antLingAdapters,
+  ...stepFunAdapters,
   ...jevAdapters,
   ...qwenAdapters,
   ...deepSeekAdapters,
@@ -34,6 +36,7 @@ export const MODEL_ADAPTER_CONFIGS = {
   ...glmAdapters,
   ...autoGlmAdapters,
   ...gptAdapters,
+  ...tencentHyAdapters,
   ...kimiAdapters,
   ...mimoAdapters,
 } satisfies Record<TModelFamily, ModelAdapterDefinition>;
@@ -41,24 +44,6 @@ export const MODEL_ADAPTER_CONFIGS = {
 type ModelAdapterCacheKey = TModelFamily | 'default';
 
 const modelAdapterCache = new Map<ModelAdapterCacheKey, ModelAdapter>();
-const debugModelAdapter = getDebug('ai:model-adapter');
-
-function debugAdapterUnsupportedUserConfig(
-  modelFamily: ModelAdapterCacheKey,
-  adapter: ModelAdapter,
-): void {
-  if (adapter.chatCompletion.unsupportedUserConfig.length > 0) {
-    debugModelAdapter(
-      `model adapter "${modelFamily}" (chat-completion) unsupportedUserConfig: ${JSON.stringify(adapter.chatCompletion.unsupportedUserConfig)}`,
-    );
-  }
-  if (adapter.responses.unsupportedUserConfig.length > 0) {
-    debugModelAdapter(
-      `model adapter "${modelFamily}" (responses) unsupportedUserConfig: ${JSON.stringify(adapter.responses.unsupportedUserConfig)}`,
-    );
-  }
-}
-
 export function getModelAdapter(modelFamily?: TModelFamily): ModelAdapter {
   const cacheKey: ModelAdapterCacheKey = modelFamily ?? 'default';
   let adapter = modelAdapterCache.get(cacheKey);
@@ -77,7 +62,6 @@ export function getModelAdapter(modelFamily?: TModelFamily): ModelAdapter {
 
   adapter = new ResolvedModelAdapter(config, cacheKey);
   modelAdapterCache.set(cacheKey, adapter);
-  debugAdapterUnsupportedUserConfig(cacheKey, adapter);
 
   return adapter;
 }

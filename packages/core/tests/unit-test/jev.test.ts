@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Insight } from '@/agent/insight';
+import { TaskExecutor } from '@/agent/tasks';
 import { runConnectivityTest } from '@/ai-model/connectivity';
 import { getModelRuntime } from '@/ai-model/models';
 import { mapJevBox, prepareJevImage } from '@/ai-model/models/jev/image';
@@ -12,11 +13,13 @@ import { prepareSystemOne } from '@/ai-model/service-caller/system-one';
 import { AiLocateElement } from '@/ai-model/workflows/grounding/locate';
 import { AiExtractElementInfo } from '@/ai-model/workflows/insight';
 import { ConversationHistory } from '@/ai-model/workflows/planning';
+import type { AbstractInterface } from '@/device';
 import {
   defineActionScroll,
   defineActionSleep,
   defineActionTap,
 } from '@/device';
+import type Service from '@/index';
 import { ScreenshotItem } from '@/screenshot-item';
 import type { UIContext } from '@/types';
 import { getVersion } from '@/utils';
@@ -25,9 +28,12 @@ import { afterEach, beforeEach, describe, expect, it, rs } from '@rstest/core';
 import sharp from 'sharp';
 import { z } from 'zod';
 
-const recording = rs.hoisted(() => ({ events: [] as Record<string, any>[] }));
+const recording = rs.hoisted(() => ({
+  enabled: true,
+  events: [] as Record<string, any>[],
+}));
 rs.mock('@/ai-model/service-caller/model-call-recorder', () => ({
-  isModelCallRecordingEnabled: () => true,
+  isModelCallRecordingEnabled: () => recording.enabled,
   recordModelCallEvent: (event: Record<string, any>) => {
     recording.events.push(event);
   },
@@ -82,6 +88,7 @@ async function context(width = 2000, height = 1000): Promise<UIContext> {
 
 beforeEach(() => {
   recording.events.length = 0;
+  recording.enabled = true;
 });
 afterEach(() => {
   rs.restoreAllMocks();
@@ -198,6 +205,23 @@ describe('Jev model fallback', () => {
 });
 
 describe('Jev requests and coordinates', () => {
+  it('preserves HTTP status through the common model caller for retry classification', async () => {
+    const fetchMock = rs
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        new Response('Invalid image dimensions', { status: 400 }),
+      );
+    await expect(
+      callSystemOneAI(
+        {
+          state: {},
+          questions: { answer: { type: 'noul', instructions: 'True?' } },
+        },
+        getModelRuntime(jevConfig),
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
   it.each([undefined, 'custom-version'])(
     'sends the Midscene version regardless of a custom version header (%s)',
     async (version) => {
@@ -304,11 +328,12 @@ describe('Jev requests and coordinates', () => {
       .mockResolvedValue(response());
     const runtime = {
       ...getModelRuntime(jevConfig),
+      executionId: 'jev-execution-id',
       onUsage: rs.fn(),
       onRequest: rs.fn(),
     };
     const result = await AiLocateElement({
-      context: await context(),
+      uiContext: await context(),
       targetElementDescription: 'button',
       modelRuntime: runtime,
     });
@@ -325,6 +350,9 @@ describe('Jev requests and coordinates', () => {
     expect(url).toBe('https://api.typesafe.ai/v1/systemone');
     expect(new Headers(init?.headers).get('x-midscene-version')).toBe(
       getVersion(),
+    );
+    expect(new Headers(init?.headers).get('x-midscene-execution-id')).toBe(
+      runtime.executionId,
     );
     expect(new Headers(init?.headers).get('TypeSafe-Danger-Zone-Images')).toBe(
       'true',
@@ -358,7 +386,7 @@ describe('Jev requests and coordinates', () => {
         .spyOn(globalThis, 'fetch')
         .mockResolvedValue(response());
       await AiLocateElement({
-        context: await context(500, 400),
+        uiContext: await context(500, 400),
         targetElementDescription: 'button',
         modelRuntime: getModelRuntime({
           ...jevConfig,
@@ -381,6 +409,32 @@ describe('Jev requests and coordinates', () => {
       );
     },
   );
+  it.each([
+    'https://official.example/v1/systemone',
+    'http://openrouter.ai/api/v1/systemone',
+    'https://openrouter.ai/api/v2/systemone',
+  ])('uses assets for a non-OpenRouter endpoint %s', async (endpoint) => {
+    const prepared = await prepareSystemOne(
+      {
+        ...jevConfig,
+        openaiBaseURL: 'https://openrouter.ai/api/v1',
+        endpoint,
+      },
+      {
+        state: {},
+        images: { screenshot: 'data:image/png;base64,aGVsbG8=' },
+        questions: {},
+      },
+    );
+    const body = JSON.parse(prepared.body);
+    expect(prepared.url).toBe(endpoint);
+    expect(typeof body.state.screenshot).toBe('string');
+    expect(body.assets[body.state.screenshot]).toEqual({
+      type: 'image',
+      format: 'png',
+      data_base64: 'aGVsbG8=',
+    });
+  });
   it.each([
     [100, 50],
     [3000, 30],
@@ -411,7 +465,7 @@ describe('Jev requests and coordinates', () => {
   it('maps a scaled DeepLocate crop exactly once', async () => {
     rs.spyOn(globalThis, 'fetch').mockResolvedValue(response());
     const result = await AiLocateElement({
-      context: await context(),
+      uiContext: await context(),
       targetElementDescription: 'button',
       modelRuntime: getModelRuntime(jevConfig),
       searchConfig: {
@@ -437,10 +491,10 @@ describe('Jev requests and coordinates', () => {
       }),
     );
     const result = await AiExtractElementInfo({
-      taskType: 'boolean',
-      dataQuery: { Boolean: 'matches' },
-      context: await context(),
-      extractOption: { screenshotIncluded: false, context: 'context' },
+      type: 'Boolean',
+      input: { demand: 'matches' },
+      uiContext: await context(),
+      extractOption: { screenshotIncluded: false, userContext: 'context' },
       pageDescription: 'DOM',
       modelRuntime: getModelRuntime({
         ...jevConfig,
@@ -463,12 +517,13 @@ describe('Jev requests and coordinates', () => {
       .mockResolvedValue(response());
     const ui = await context(500, 400);
     await AiExtractElementInfo({
-      taskType: 'boolean',
-      dataQuery: { StatementIsTruthy: 'appeared' },
-      context: { ...ui, screenshotSequence: [ui.screenshot, ui.screenshot] },
-      multimodalPrompt: {
+      type: 'Assert',
+      input: {
+        demand: 'appeared',
         images: [{ name: 'target', url: await image(50, 50) }],
       },
+      uiContext: { ...ui, screenshotSequence: [ui.screenshot, ui.screenshot] },
+
       modelRuntime: getModelRuntime(jevConfig),
     });
     const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
@@ -510,6 +565,49 @@ describe('Jev requests and coordinates', () => {
       });
     },
   );
+  it.each([
+    'not JSON',
+    '{"answers":{}}',
+    '{"answers":{"action":{"type":"choice","choice":"unknown"}}}',
+    '{"answers":{"action":{"type":"choice","choice":"control:complete"},"target":{"type":"box","box":{"left":0,"right":0,"top":0,"bottom":0}}}}',
+  ])(
+    'preserves the final invalid response in the planning report: %s',
+    async (body) => {
+      recording.enabled = false;
+      const fetchMock = rs
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(new Response('{"answers":{}}'))
+        .mockResolvedValueOnce(new Response(body));
+      const modelRuntime = getModelRuntime({
+        ...jevConfig,
+        intent: 'planning',
+        slot: 'planning',
+        retryCount: 1,
+      });
+      const onExecutionCreated = rs.fn();
+      const executor = new TaskExecutor(
+        { interfaceType: 'web' } as AbstractInterface,
+        { contextRetrieverFn: async () => context() } as unknown as Service,
+        {
+          getDefaultModelRuntime: () => modelRuntime,
+          actionSpace: [defineActionSleep()],
+          hooks: { onExecutionCreated },
+          replanningCycleLimit: 1,
+        },
+      );
+      await expect(
+        executor.action('Close the dialog', modelRuntime, modelRuntime),
+      ).rejects.toThrow('Invalid System One response');
+      const task = onExecutionCreated.mock.calls[0][0].tasks[0];
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(task.status).toBe('failed');
+      expect(task.error?.name).toBe('AIResponseParseError');
+      expect(task.error?.message).toContain('2/2 attempts');
+      expect(task.error?.message).toContain('Invalid System One response');
+      expect(task.log?.rawResponse).toBe(body);
+      expect(recording.events).toEqual([]);
+    },
+  );
   it('rejects streaming before entering the retry loop', async () => {
     const fetchMock = rs.spyOn(globalThis, 'fetch');
     await expect(
@@ -533,7 +631,7 @@ describe('Jev requests and coordinates', () => {
       .mockResolvedValueOnce(new Response('{"answers":{}}'))
       .mockResolvedValueOnce(response());
     await AiLocateElement({
-      context: await context(),
+      uiContext: await context(),
       targetElementDescription: 'button',
       modelRuntime: getModelRuntime({ ...jevConfig, retryCount: 1 }),
     });
@@ -583,9 +681,9 @@ describe('Jev requests and coordinates', () => {
     };
     const runtime = resolveModelForTaskType(configs, 'insight', 'extract');
     const result = await AiExtractElementInfo({
-      taskType: 'extract',
-      dataQuery: 'extract text',
-      context: await context(),
+      type: 'Query',
+      input: { demand: 'extract text' },
+      uiContext: await context(),
       modelRuntime: runtime,
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -702,7 +800,7 @@ describe('Jev planning', () => {
       slot: 'planning',
     });
     return {
-      context: await context(),
+      uiContext: await context(),
       modelRuntime,
       conversationHistory: new ConversationHistory(),
       actionSpace: [
@@ -1030,7 +1128,7 @@ describe('Jev planning', () => {
     const planOptions = {
       ...opts,
       actionSpace,
-      actionContext: 'Existing context',
+      userContext: 'Existing context',
       getDefaultModelRuntime: () => ({
         ...base,
         adapter: {

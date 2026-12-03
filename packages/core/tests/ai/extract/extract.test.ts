@@ -13,12 +13,12 @@ const defaultModelRuntime = () =>
 
 describe('extract', () => {
   it('todo', async () => {
-    const { context } = await getContextFromFixture('todo-input-with-value');
+    const { uiContext } = await getContextFromFixture('todo-input-with-value');
 
     const { parseResult } = await AiExtractElementInfo({
-      taskType: 'extract',
-      dataQuery: 'Array<string>, task list, task name as string',
-      context,
+      type: 'Query',
+      input: { demand: 'Array<string>, task list, task name as string' },
+      uiContext,
       modelRuntime: defaultModelRuntime(),
     });
     expect(parseResult).toBeDefined();
@@ -27,12 +27,12 @@ describe('extract', () => {
   });
 
   it('online order', async () => {
-    const { context } = await getContextFromFixture('online_order');
+    const { uiContext } = await getContextFromFixture('online_order');
 
     const { parseResult } = await AiExtractElementInfo({
-      taskType: 'extract',
-      dataQuery: '{name: string, price: string}[], 饮品名称和价格',
-      context,
+      type: 'Query',
+      input: { demand: '{name: string, price: string}[], 饮品名称和价格' },
+      uiContext,
       modelRuntime: defaultModelRuntime(),
     });
 
@@ -52,13 +52,15 @@ describe('extract', () => {
   });
 
   it('todo obj', async () => {
-    const { context } = await getContextFromFixture('todo-input-with-value');
+    const { uiContext } = await getContextFromFixture('todo-input-with-value');
 
     const { parseResult } = await AiExtractElementInfo({
-      taskType: 'extract',
-      dataQuery:
-        '{checked: boolean; text: string;}[], Task list with checkbox ahead of the task name (checkbox is a round box), task name as string and `checked` is true if the task is completed. Exclude the fist row if there is no round checkbox ahead of the task name.',
-      context,
+      type: 'Query',
+      input: {
+        demand:
+          '{checked: boolean; text: string;}[], Task list with checkbox ahead of the task name (checkbox is a round box), task name as string and `checked` is true if the task is completed. Exclude the fist row if there is no round checkbox ahead of the task name.',
+      },
+      uiContext,
       modelRuntime: defaultModelRuntime(),
     });
 

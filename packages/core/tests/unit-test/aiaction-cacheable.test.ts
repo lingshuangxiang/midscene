@@ -113,8 +113,7 @@ describe('aiAction cacheable option propagation', () => {
   });
 
   it('should propagate cacheable: false to locate subtasks in aiAction', async () => {
-    // Create a spy on matchElementFromCache to verify it's not called
-    const matchElementFromCacheSpy = rs.spyOn(taskCache, 'matchLocateCache');
+    const matchLocateCacheSpy = rs.spyOn(taskCache, 'matchLocateCache');
 
     // Mock planning result with a Locate action followed by Click
     // This simulates the typical aiAction behavior
@@ -176,11 +175,7 @@ describe('aiAction cacheable option propagation', () => {
         task: createRuntimeTask(locateTask),
       });
 
-      // Verify cache was not queried (or if queried, was rejected due to cacheable: false)
-      // The matchElementFromCache function should have been called but returned undefined
-      // because cacheable: false
-      expect(matchElementFromCacheSpy).toHaveBeenCalled();
-      expect(matchElementFromCacheSpy).toHaveReturnedWith(undefined);
+      expect(matchLocateCacheSpy).not.toHaveBeenCalled();
     }
   });
 
@@ -374,7 +369,6 @@ describe('aiAction cacheable option propagation', () => {
         modelFamily: true,
       }),
       throwErrorIfNonVLModel: rs.fn(),
-      getUploadTestServerUrl: rs.fn().mockReturnValue(undefined),
     });
 
     // Spy on runYaml to ensure it's NOT called with undefined
@@ -434,7 +428,6 @@ describe('aiAction cacheable option propagation', () => {
         modelFamily: true,
       }),
       throwErrorIfNonVLModel: rs.fn(),
-      getUploadTestServerUrl: rs.fn().mockReturnValue(undefined),
     });
 
     // Spy on runYaml to ensure it's NOT called with empty string
@@ -494,7 +487,6 @@ describe('aiAction cacheable option propagation', () => {
         modelFamily: true,
       }),
       throwErrorIfNonVLModel: rs.fn(),
-      getUploadTestServerUrl: rs.fn().mockReturnValue(undefined),
     });
 
     // Spy on runYaml to ensure it's NOT called with whitespace
@@ -556,7 +548,6 @@ describe('aiAction cacheable option propagation', () => {
         modelFamily: true,
       }),
       throwErrorIfNonVLModel: rs.fn(),
-      getUploadTestServerUrl: rs.fn().mockReturnValue(undefined),
     });
 
     // Mock runYaml to avoid actual execution

@@ -1,3 +1,4 @@
+import { renderUserContext } from '@/agent/prompt-context';
 import type { PlanningAIResponse, PlanningAction } from '@/types';
 import { ScreenshotItem } from '../../../screenshot-item';
 import type {
@@ -15,14 +16,11 @@ import {
   type PreparedUserPrompt,
   preparedReferenceImagesToMessages,
 } from '../../shared/multimodal-prompt';
-import { normalizePlanningActionLocateFields } from './locate-normalization';
+import { normalizePlanningActionFields } from './locate-normalization';
 import type { PlanOptions } from './types';
 
-function appendActionContext(
-  systemPrompt: string,
-  actionContext?: string,
-): string {
-  return systemPrompt + (actionContext ? `${actionContext}\n` : '');
+function appendUserContext(systemPrompt: string, userContext?: string): string {
+  return systemPrompt + (userContext ? `${userContext}\n` : '');
 }
 
 export function buildCustomPlanningMessages<TParsed>(
@@ -30,10 +28,10 @@ export function buildCustomPlanningMessages<TParsed>(
   config: CustomPlanningMessageConfig<TParsed>,
 ): ModelCallMessages {
   const { options } = input;
-  const { conversationHistory, context, actionContext } = options;
-  const systemPrompt = appendActionContext(
+  const { conversationHistory, uiContext } = options;
+  const systemPrompt = appendUserContext(
     config.buildSystemPrompt(),
-    actionContext,
+    renderUserContext(options.userContext),
   );
   const userInstructionText = input.userInstruction.text;
   const userInstruction = config.buildUserInstruction
@@ -61,7 +59,7 @@ export function buildCustomPlanningMessages<TParsed>(
     content: [
       {
         type: 'image',
-        url: context.screenshot.base64,
+        url: uiContext.screenshot.base64,
       },
     ],
   });
@@ -93,20 +91,20 @@ export async function runCustomPlanning<TParsed>(
   options: PlanOptions,
   config: ResolvedCustomPlanningDefinition<TParsed>,
 ): Promise<PlanningAIResponse> {
-  const { context } = options;
+  const { uiContext } = options;
   const preparedImage = await prepareModelImage({
-    imageBase64: context.screenshot.base64,
-    width: context.shotSize.width,
-    height: context.shotSize.height,
+    imageBase64: uiContext.screenshot.base64,
+    width: uiContext.shotSize.width,
+    height: uiContext.shotSize.height,
     policy: options.modelRuntime.adapter.imagePreprocess,
   });
   const preparedOptions: PlanOptions = {
     ...options,
-    context: {
-      ...context,
+    uiContext: {
+      ...uiContext,
       screenshot: ScreenshotItem.create(
         preparedImage.imageBase64,
-        context.screenshot.capturedAt,
+        uiContext.screenshot.capturedAt,
       ),
       shotSize: preparedImage.preparedSize,
     },
@@ -134,7 +132,7 @@ export async function runCustomPlanning<TParsed>(
   try {
     parsed = config.parseResponse(content, input);
     actions = config.transformActions(parsed, input);
-    normalizePlanningActionLocateFields(actions, {
+    normalizePlanningActionFields(actions, {
       actionSpace: preparedOptions.actionSpace,
       includeLocateInPlanning: preparedOptions.includeLocateInPlanning,
       locateResultCodec: config.coordinateNormalizer,

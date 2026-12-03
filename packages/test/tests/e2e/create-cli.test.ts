@@ -17,8 +17,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { afterEach, describe, expect, it, rs } from '@rstest/core';
 import { executablePath } from 'puppeteer';
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type CreateServices,
   runCreateCommand,
@@ -52,17 +52,17 @@ const temp = () => {
   temporaryDirectories.push(path);
   return path;
 };
-const io = () => ({ log: vi.fn(), error: vi.fn() });
+const io = () => ({ log: rs.fn(), error: rs.fn() });
 const services = (cwd: string): CreateServices => ({
   cwd,
   interactive: false,
-  confirmInstall: vi.fn(async () => true),
+  confirmInstall: rs.fn(async () => true),
   userAgent: 'pnpm/9.15.0 npm/? node/v22.19.0',
-  selectPackageManager: vi.fn(async (defaultValue) => defaultValue),
+  selectPackageManager: rs.fn(async (defaultValue) => defaultValue),
   promptDirectory: async () => {
     throw new Error('Unexpected prompt');
   },
-  selectPlatform: vi.fn(async () => {
+  selectPlatform: rs.fn(async () => {
     throw new Error('Unexpected platform prompt');
   }),
   runPackageManager: async () => {
@@ -87,6 +87,8 @@ const linkDependencies = (root: string) => {
     'ios',
     'harmony',
     'computer',
+    'connect',
+    'core',
     'web-integration',
   ]) {
     symlinkSync(
@@ -346,7 +348,7 @@ describe('generated project integration', () => {
 
   it.each([
     ...createPlatforms
-      .filter((platform) => platform !== 'web')
+      .filter((platform) => platform !== 'web' && platform !== 'connect')
       .map((platform) => ({ platform, state: 'dirty' })),
     { platform: 'android', state: 'clean' },
     { platform: 'android', state: 'model-error' },
@@ -737,11 +739,13 @@ describe('generated project integration', () => {
         'utf8',
       );
       expect(markdown).toContain('## `aiAssert`');
-      expect(markdown).toContain('## `todo.setup`');
+      if (platform !== 'connect') {
+        expect(markdown).toContain('## `todo.setup`');
+      }
       expect(markdown).toContain(
         platform === 'web'
           ? '## `gotoUrl`'
-          : platform === 'computer'
+          : platform === 'computer' || platform === 'connect'
             ? '## `aiAsk`'
             : '## `launch`',
       );
@@ -763,12 +767,21 @@ describe('generated project integration', () => {
           'COMPUTER_DISPLAY_ID=',
         );
       }
+      if (platform === 'connect') {
+        expect(markdown).toContain('## `action`');
+        expect(markdown).not.toContain('## `home`');
+        expect(readFileSync(join(cwd, '.env.example'), 'utf8')).toContain(
+          'MIDSCENE_CONNECT_URL=',
+        );
+      }
       if (platform === 'harmony') {
         expect(markdown).toContain('## `runHdcShell`');
         expect(readFileSync(join(cwd, '.env.example'), 'utf8')).toContain(
           'HARMONY_DEVICE_ID=',
         );
       }
+      const starterCase =
+        platform === 'connect' ? 'cases/smoke.yaml' : 'cases/todo.yaml';
       const collected = await execFileAsync(
         process.execPath,
         [
@@ -779,7 +792,7 @@ describe('generated project integration', () => {
         import { loadTestProject } from '@midscene/test/config';
         import { resolve } from 'node:path';
         const project = await loadTestProject(resolve('midscene.config.ts'));
-        const document = collectWorkflowDocument({ projectId: 'example', sourcePath: 'cases/todo.yaml', absolutePath: resolve('cases/todo.yaml') }, { resolveNode: name => project.resolveNode(name) });
+        const document = collectWorkflowDocument({ projectId: 'example', sourcePath: '${starterCase}', absolutePath: resolve('${starterCase}') }, { resolveNode: name => project.resolveNode(name) });
         console.log(String(document.cases.length));
       `,
         ],
@@ -844,7 +857,7 @@ describe('generated project integration', () => {
         format === 'module'
           ? `await assert.rejects(import('@midscene/web/playwright'), { message: new RegExp("Cannot find package '@playwright/test'") });`
           : `assert.throws(() => require('@midscene/web/playwright'), { message: new RegExp("Cannot find module '@playwright/test'") });`;
-      // pnpm's Vitest launcher adds workspace packages to NODE_PATH. Clear it
+      // The test launcher can add workspace packages to NODE_PATH. Clear it
       // in these subprocesses so CommonJS cannot borrow optional peers.
       await execFileAsync(
         process.execPath,
