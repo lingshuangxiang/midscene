@@ -15,8 +15,10 @@ Core 现在提供正式的 `codely://acp` 调用分支，不依赖这些早期�
 ```bash
 export MIDSCENE_MODEL_BASE_URL="codely://acp"
 export MIDSCENE_MODEL_NAME="codely-vl"
-export MIDSCENE_MODEL_FAMILY="codely-vl"
 ```
+
+正式 provider 将 `codely-vl` 映射到 `glm-v`，将 `codely-hy4-flash`
+映射到 `tencent-hy`。
 
 `provider-smoke.mjs` 使用构建后的 core 入口和正常环境变量配置，验证流式
 `callGenerativeAI` 与 `AiLocateElement`：
@@ -105,8 +107,8 @@ pnpm exec node --test scripts/codely-acp/midscene-locate.node-test.mjs
 提示词生成器、JSON 解析器和坐标转换代码。这是有明确范围的实验加载器，并非
 构建后的 Agent 运行时。语言显式设为 Chinese；外部 JSON 修复功能关闭，
 格式损坏的 JSON 会失败。没有复制提示词正文或坐标算法。PNG 原样发送，图片
-位于用户文本之前。采用 Midscene 默认的 0–1000 归一化 bbox 协议，不据此推断
-`codely-vl` 背后的模型 family。
+位于用户文本之前。采用 Midscene 默认的 0–1000 归一化 bbox 协议。
+如需验证 Codely 模型对应的适配器，请使用 `provider-smoke.mjs`。
 
 输出包括原始系统和用户提示词、源文件哈希、输入 PNG、模型正文、归一化 bbox，
 以及 Midscene 原始转换代码得到的像素中心和矩形。解析无效或目标不存在时失败，

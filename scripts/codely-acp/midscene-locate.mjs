@@ -52,8 +52,7 @@ export async function buildMidsceneLocate(target, language = 'Chinese') {
       throw new Error('JSON repair disabled in standalone probe');
     },
   );
-  // Same contract as resolveLocate's default format; this does not assert
-  // that the opaque codely-vl alias belongs to any particular model family.
+  // The standalone probe always uses the default normalized bbox contract.
   const format = {
     coordinates: { shape: 'bbox', order: 'xy', normalizedBy: 1000 },
   };

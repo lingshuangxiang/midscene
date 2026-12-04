@@ -1,3 +1,4 @@
+import { resolveCodelyModelFamily } from './codely-model-family';
 import {
   DEFAULT_MODEL_CONFIG_KEYS,
   type DEFAULT_MODEL_CONFIG_KEYS_LEGACY,
@@ -242,7 +243,9 @@ export const parseOpenaiSdkConfig = ({
   const extraBody = parseJson(keys.extraBody, extraBodyStr);
   const temperature = parseTemperature(provider[keys.temperature]);
 
-  const modelFamily = modelFamilyRaw as unknown as TModelFamily;
+  const modelFamily =
+    resolveCodelyModelFamily(openaiBaseURL, modelName) ??
+    (modelFamilyRaw as TModelFamily | undefined);
   validateModelFamily(modelFamily);
   assert(
     !endpoint || modelFamily === 'jev',

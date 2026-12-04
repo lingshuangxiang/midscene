@@ -1,4 +1,7 @@
-import { MODEL_FAMILY_VALUES } from '@midscene/shared/env';
+import {
+  MODEL_FAMILY_VALUES,
+  resolveCodelyModelFamily,
+} from '@midscene/shared/env';
 import { z } from 'zod';
 import type { calculateSummary } from './summary';
 
@@ -68,11 +71,20 @@ const modelCallConfigFields = z
     extraBody: z.record(z.unknown()).optional(),
   })
   .strict();
-export const modelCallConfigSchema = modelCallConfigFields.refine(
-  ({ baseUrl, apiKey }) =>
-    isCodelyBenchmarkEndpoint(baseUrl) || apiKey !== undefined,
-  { path: ['apiKey'], message: 'API key is required for this model endpoint' },
-);
+export const modelCallConfigSchema = modelCallConfigFields
+  .refine(
+    ({ baseUrl, apiKey }) =>
+      isCodelyBenchmarkEndpoint(baseUrl) || apiKey !== undefined,
+    {
+      path: ['apiKey'],
+      message: 'API key is required for this model endpoint',
+    },
+  )
+  .transform((config) => ({
+    ...config,
+    family:
+      resolveCodelyModelFamily(config.baseUrl, config.name) ?? config.family,
+  }));
 export type ModelCallConfig = z.infer<typeof modelCallConfigSchema>;
 
 const pricingSchema = z

@@ -1,4 +1,8 @@
-import type { IModelConfig, TModelFamily } from '@midscene/shared/env';
+import {
+  type IModelConfig,
+  type TModelFamily,
+  resolveCodelyModelFamily,
+} from '@midscene/shared/env';
 import { ResolvedModelAdapter } from '../model-adapter/resolve';
 import type {
   ModelAdapter,
@@ -22,8 +26,7 @@ import { tencentHyAdapters } from './tencent-hy';
 import { uiTarsAdapters } from './ui-tars/adapter';
 
 export const MODEL_ADAPTER_CONFIGS = {
-  // A visual contract for Codely's model alias, not an assumption about its
-  // underlying model vendor. Uses the standard normalized-1000 bbox codec.
+  // Generic visual rules for Codely models without a known adapter mapping.
   'codely-vl': {},
   ...antLingAdapters,
   ...stepFunAdapters,
@@ -67,8 +70,12 @@ export function getModelAdapter(modelFamily?: TModelFamily): ModelAdapter {
 }
 
 export function getModelRuntime(config: IModelConfig): ModelRuntime {
+  const modelFamily =
+    resolveCodelyModelFamily(config.openaiBaseURL, config.modelName) ??
+    config.modelFamily;
   return {
-    config,
-    adapter: getModelAdapter(config.modelFamily),
+    config:
+      modelFamily === config.modelFamily ? config : { ...config, modelFamily },
+    adapter: getModelAdapter(modelFamily),
   };
 }

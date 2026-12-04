@@ -9,7 +9,11 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Agent } from '@/agent';
-import { getModelRuntime } from '@/ai-model/models';
+import {
+  CONNECTIVITY_FIXTURE_IMAGE,
+  CONNECTIVITY_FIXTURE_SHOT_SIZE,
+} from '@/ai-model/connectivity/fixture';
+import { getModelAdapter, getModelRuntime } from '@/ai-model/models';
 import { callGenerativeAI } from '@/ai-model/service-caller';
 import {
   isCodelyACPProvider,
@@ -119,7 +123,9 @@ readline.on('line',line=>{
    fs.writeFileSync(path.join(${JSON.stringify(bin)},'retried'),'yes');
    return send({id:m.id,error:{code:-32000}});
   }
-  if(mode==='extract') update(sessionId,'agent_message_chunk','<data-json>{"text":"hello"}</data-json>');
+  if(mode==='hy4-locate') update(sessionId,'agent_message_chunk','{"box_2d":[100,200,300,400]}');
+  else if(mode==='glm-locate') update(sessionId,'agent_message_chunk','{"bbox":[100,200,300,400]}');
+  else if(mode==='extract') update(sessionId,'agent_message_chunk','<data-json>{"text":"hello"}</data-json>');
   else if(mode!=='empty') {update(sessionId,'agent_thought_chunk','thinking');update(sessionId,'agent_message_chunk','hello');update(sessionId,'agent_message_chunk',' world');}
   send({method:'session/update',params:{sessionId,update:{sessionUpdate:'context_usage_update',usedTokens:999,modelTokenLimit:10000}}});
   send({id:m.id,result:{stopReason:mode==='cancelled'?'cancelled':'end_turn'}});
@@ -159,7 +165,11 @@ describe('Codely ACP preparation', () => {
     });
     const parsed = manager.getModelConfig('default');
     expect(parsed.openaiApiKey).toBeUndefined();
-    const adapter = getModelRuntime(parsed).adapter;
+    expect(parsed.modelFamily).toBe('glm-v');
+    const runtime = getModelRuntime(config);
+    expect(runtime.config.modelFamily).toBe('glm-v');
+    const { adapter } = runtime;
+    expect(adapter).toBe(getModelAdapter('glm-v'));
     expect(adapter.locate.kind).toBe('standard');
     if (adapter.locate.kind === 'standard') {
       expect(
@@ -757,6 +767,60 @@ describe.skipIf(process.platform === 'win32')(
       );
       await expect(stat(fake.exited)).resolves.toBeDefined();
     });
+
+    it.each([
+      {
+        modelName: 'codely-vl',
+        family: 'tencent-hy',
+        mode: 'glm-locate',
+        resultKey: 'bbox',
+      },
+      {
+        modelName: 'codely-hy4-flash',
+        family: 'glm-v',
+        mode: 'hy4-locate',
+        resultKey: 'box_2d',
+      },
+    ])(
+      'uses the grounding rules for $modelName over ACP',
+      async ({ modelName, family, mode, resultKey }) => {
+        const fake = await server(mode);
+        const agent = new Agent(
+          {
+            interfaceType: 'static',
+            actionSpace: () => [],
+            screenshotBase64: async () => CONNECTIVITY_FIXTURE_IMAGE,
+            size: async () => CONNECTIVITY_FIXTURE_SHOT_SIZE,
+          },
+          {
+            generateReport: false,
+            modelConfig: {
+              MIDSCENE_MODEL_NAME: modelName,
+              MIDSCENE_MODEL_FAMILY: family,
+              MIDSCENE_MODEL_BASE_URL: 'codely://acp',
+              MIDSCENE_MODEL_RETRY_COUNT: 0,
+            },
+          },
+        );
+        try {
+          await expect(agent.aiLocate('Sample button')).resolves.toMatchObject({
+            center: [358, 151],
+          });
+          const prompt = (await requests(fake.log)).find(
+            (item) => item.method === 'session/prompt',
+          );
+          expect(prompt?.params.prompt[0].text).toContain(
+            JSON.stringify(resultKey),
+          );
+          const { args } = JSON.parse(
+            await readFile(path.join(fake.bin, 'environment.json'), 'utf8'),
+          );
+          expect(args[args.indexOf('--model') + 1]).toBe(modelName);
+        } finally {
+          await agent.destroy();
+        }
+      },
+    );
 
     it('reuses sessions through Agent APIs, counts each inference, and closes on destroy', async () => {
       const fake = await server('extract');

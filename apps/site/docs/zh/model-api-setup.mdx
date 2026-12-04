@@ -30,7 +30,6 @@ import TencentHyModelCard from './common/model-cards/tencent-hy.mdx';
 ```bash
 export MIDSCENE_MODEL_BASE_URL="codely://acp"
 export MIDSCENE_MODEL_NAME="codely-vl"
-export MIDSCENE_MODEL_FAMILY="codely-vl"
 ```
 
 请确保 `codely` 在 PATH 中可用且能正常调用模型。本接入已使用 macOS 上的
@@ -38,9 +37,15 @@ Codely `1.0.0-rc.73` 验证，需要 ACP v1 和支持图片输入的主模型。
 运行时；Windows 上 npm 生成的 `codely.cmd` 包装脚本无法通过此 provider 的
 无 Shell 子进程接口启动。
 
-`codely-vl` family 选择 Midscene 的标准视觉协议：0–1000 归一化边界框。
-它不表示 Codely 别名背后的模型供应商。如果改用其他 Codely 模型，请选择兼容的
-Midscene family，并验证其定位行为。
+使用 `codely://acp` 时，Midscene 根据模型名选择适配器。
+
+| Codely 模型名 | 底座模型 | Midscene family | 定位字段 |
+| --- | --- | --- | --- |
+| `codely-vl` | GLM-5.3-Flash | `glm-v` | `bbox` |
+| `codely-hy4-flash` | 腾讯混元 HY4 Flash | `tencent-hy` | `box_2d` |
+
+两种适配器的坐标都按 XYXY 顺序归一化到 0–1000。上述模型名优先于配置的
+family。使用其他 Codely 模型时，请通过 `MIDSCENE_MODEL_FAMILY` 指定对应的适配器。
 
 一次 Midscene Test 运行、独立 YAML 脚本执行或 Grounding Benchmark 评测，
 对每组模型和思考配置按需启动一个 Codely CLI 进程。每次 Case 尝试和评测题目尝试

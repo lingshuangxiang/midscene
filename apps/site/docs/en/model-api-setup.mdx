@@ -30,7 +30,6 @@ that login over ACP without `MIDSCENE_MODEL_API_KEY`:
 ```bash
 export MIDSCENE_MODEL_BASE_URL="codely://acp"
 export MIDSCENE_MODEL_NAME="codely-vl"
-export MIDSCENE_MODEL_FAMILY="codely-vl"
 ```
 
 Ensure `codely` is on `PATH` and can make model requests. This integration was
@@ -38,10 +37,16 @@ verified with Codely `1.0.0-rc.73` on macOS. It requires ACP v1 and a main model
 that accepts images. Browser runtimes are unsupported; on Windows, npm's
 `codely.cmd` shim cannot be launched by this provider's shell-free process API.
 
-The `codely-vl` family selects Midscene's standard visual contract: bounding
-boxes normalized to 0–1000. It does not identify the model vendor behind the
-Codely alias. If you choose a different Codely model, select a compatible
-Midscene family and verify its localization behavior.
+Midscene chooses the adapter from the model name when using `codely://acp`.
+
+| Codely model name | Backing model | Midscene family | Locate field |
+| --- | --- | --- | --- |
+| `codely-vl` | GLM-5.3-Flash | `glm-v` | `bbox` |
+| `codely-hy4-flash` | Tencent HY4 Flash | `tencent-hy` | `box_2d` |
+
+Both adapters use XYXY coordinates normalized to 0–1000. These model names
+take precedence over the configured family. For other Codely model names,
+set `MIDSCENE_MODEL_FAMILY` to the matching Midscene adapter.
 
 A Midscene Test run, a standalone YAML execution, or a Grounding Benchmark
 run starts one Codely CLI process per model and reasoning configuration as

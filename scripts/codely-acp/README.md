@@ -16,8 +16,10 @@ these standalone probes. Configure:
 ```bash
 export MIDSCENE_MODEL_BASE_URL="codely://acp"
 export MIDSCENE_MODEL_NAME="codely-vl"
-export MIDSCENE_MODEL_FAMILY="codely-vl"
 ```
+
+The integrated provider maps `codely-vl` to `glm-v` and
+`codely-hy4-flash` to `tencent-hy`.
 
 `provider-smoke.mjs` exercises the built core entry points and normal environment
 configuration, including streaming `callGenerativeAI` and `AiLocateElement`:
@@ -119,8 +121,8 @@ syntax. This is a bounded experimental loader, not the built Agent runtime.
 Preferred language is explicitly supplied as Chinese; external JSON repair
 is disabled, so malformed JSON fails. Prompt text and coordinate algorithms
 are not copied. PNG bytes are sent unchanged, image first. The selected
-contract is Midscene's default bbox normalized to 0–1000; it does not identify
-the model family behind `codely-vl`.
+contract is Midscene's default bbox normalized to 0–1000. Use
+`provider-smoke.mjs` to check the adapter selected for a Codely model.
 
 The output records the original system/user prompts, source-file hashes,
 input PNG, model response, normalized bbox, and the original Midscene codec's

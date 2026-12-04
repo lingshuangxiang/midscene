@@ -144,8 +144,12 @@ it('queues one Codely configuration before the attempt timeout and preserves mis
   expect(
     mocks.instances[0].options.modelConfig.MIDSCENE_MODEL_API_KEY,
   ).toBeUndefined();
+  expect(mocks.instances[0].options.modelConfig.MIDSCENE_MODEL_FAMILY).toBe(
+    'glm-v',
+  );
   for (const modelDirectory of ['codely-vl', 'same_CLI_config']) {
     const result = await readResult(directory, 'codely-9', modelDirectory);
+    expect(result.input.family).toBe('glm-v');
     expect(result.output).toMatchObject({ correct: true });
     expect(result.profiling).toMatchObject({
       calls: 1,
