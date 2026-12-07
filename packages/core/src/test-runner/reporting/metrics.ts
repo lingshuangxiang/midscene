@@ -28,7 +28,18 @@ export function collectTestRunReportMetrics(
   const number = (value: unknown) =>
     typeof value === 'number' && Number.isFinite(value) && value >= 0;
   const knownTimes = usages.filter((usage) => number(usage.time_cost)).length;
-  const knownTokens = usages.filter(
+  // Codely ACP calls contribute to call and time metrics. Their unreported
+  // token counts are outside the report's token collection coverage.
+  const tokenUsages = usages.filter(
+    (usage) => usage.request_kind !== 'codely-acp',
+  );
+  const knownPromptTokens = tokenUsages.filter((usage) =>
+    number(usage.prompt_tokens),
+  ).length;
+  const knownCompletionTokens = tokenUsages.filter((usage) =>
+    number(usage.completion_tokens),
+  ).length;
+  const knownTokens = tokenUsages.filter(
     (usage) =>
       number(usage.total_tokens) ||
       (number(usage.prompt_tokens) && number(usage.completion_tokens)),
@@ -40,11 +51,11 @@ export function collectTestRunReportMetrics(
     reasons.push('A model request started but its usage was not recorded.');
   if (knownTimes < usages.length)
     reasons.push('Some model usage records do not include request duration.');
-  if (knownTokens < usages.length)
+  if (knownTokens < tokenUsages.length)
     reasons.push('Some model usage records do not include token counts.');
-  if (usages.some((usage) => !number(usage.prompt_tokens)))
+  if (knownPromptTokens < tokenUsages.length)
     reasons.push('Some model usage records do not include input token counts.');
-  if (usages.some((usage) => !number(usage.completion_tokens)))
+  if (knownCompletionTokens < tokenUsages.length)
     reasons.push(
       'Some model usage records do not include output token counts.',
     );
@@ -60,20 +71,16 @@ export function collectTestRunReportMetrics(
       live || unrecorded || knownTimes < usages.length,
     ),
     promptTokens: state(
-      usages.filter((usage) => number(usage.prompt_tokens)).length,
-      live ||
-        unrecorded ||
-        usages.some((usage) => !number(usage.prompt_tokens)),
+      knownPromptTokens,
+      live || unrecorded || knownPromptTokens < tokenUsages.length,
     ),
     completionTokens: state(
-      usages.filter((usage) => number(usage.completion_tokens)).length,
-      live ||
-        unrecorded ||
-        usages.some((usage) => !number(usage.completion_tokens)),
+      knownCompletionTokens,
+      live || unrecorded || knownCompletionTokens < tokenUsages.length,
     ),
     totalTokens: state(
       knownTokens,
-      live || unrecorded || knownTokens < usages.length,
+      live || unrecorded || knownTokens < tokenUsages.length,
     ),
   };
   return {

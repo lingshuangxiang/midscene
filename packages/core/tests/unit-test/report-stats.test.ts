@@ -125,6 +125,59 @@ describe('collectReportSummary', () => {
     ).toBe('complete');
   });
 
+  it.each([
+    { prompt: 10, completion: 4, total: 14, tokenStatus: 'complete' },
+    {
+      prompt: undefined,
+      completion: undefined,
+      total: undefined,
+      tokenStatus: 'unknown',
+    },
+  ])(
+    'keeps token collection $tokenStatus for HTTP usage mixed with Codely ACP',
+    ({ prompt, completion, total, tokenStatus }) => {
+      const metrics = collectTestRunReportMetrics(
+        createReport([
+          createTask({
+            usage: createUsage({
+              request_kind: 'chat-completion',
+              model_name: 'codely-vl',
+              time_cost: 12,
+              prompt_tokens: prompt,
+              completion_tokens: completion,
+              total_tokens: total,
+            }),
+            searchAreaUsage: createUsage({
+              request_kind: 'codely-acp',
+              model_name: 'codely-vl',
+              time_cost: 5,
+            }),
+          }),
+        ]),
+      );
+      expect(metrics).toMatchObject({
+        modelCallCount: 2,
+        modelTimeMs: 17,
+        promptTokens: prompt ?? 0,
+        completionTokens: completion ?? 0,
+        totalTokens: total ?? 0,
+        collection: {
+          status: tokenStatus === 'complete' ? 'complete' : 'partial',
+          fields: {
+            modelCallCount: 'complete',
+            modelTimeMs: 'complete',
+            promptTokens: tokenStatus,
+            completionTokens: tokenStatus,
+            totalTokens: tokenStatus,
+          },
+        },
+      });
+      expect(metrics.collection?.reasons).toHaveLength(
+        tokenStatus === 'complete' ? 0 : 3,
+      );
+    },
+  );
+
   it('marks live and unrecorded model requests as incomplete without estimating usage', () => {
     const unknown = collectTestRunReportMetrics(
       createReport([

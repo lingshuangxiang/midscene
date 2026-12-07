@@ -349,12 +349,18 @@ describe.skipIf(process.platform === 'win32')(
       ).toMatchObject({
         modelCallCount: 1,
         modelTimeMs: response.usage?.time_cost,
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
         collection: {
-          status: 'partial',
+          status: 'complete',
+          reasons: [],
           fields: {
             modelCallCount: 'complete',
             modelTimeMs: 'complete',
-            totalTokens: 'unknown',
+            promptTokens: 'complete',
+            completionTokens: 'complete',
+            totalTokens: 'complete',
           },
         },
       });
