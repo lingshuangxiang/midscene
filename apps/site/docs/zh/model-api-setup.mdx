@@ -58,7 +58,7 @@ family。使用其他 Codely 模型时，请通过 `MIDSCENE_MODEL_FAMILY` 指�
 请求失败或取消后会淘汰会话。如果连接健康且前一轮已结束，Midscene 会复用进程。
 
 Grounding Benchmark 支持通过本地 CLI 登录使用 `codely://acp`。评测模型配置可省略
-API Key、参考价格和参考性能数据。
+API Key、参考价格、参考性能数据和用于报告展示的模型系列信息。
 
 关闭内置工具、技能、Agent、hooks 和
 UPM；出现工具或权限请求时模型调用会失败。设备动作仍由 Midscene 执行。
@@ -233,7 +233,7 @@ MIDSCENE_MODEL_EXTRA_BODY_JSON='{"service_tier":"fast"}'
 
 </ModelConfigSection>
 
-<ModelConfigSection description="MiMo V2.6 Pro">
+<ModelConfigSection description="MiMo V2.6 Flash">
 
 ### 小米 MiMo 系列 {#xiaomi-mimo}
 
@@ -241,11 +241,11 @@ MIDSCENE_MODEL_EXTRA_BODY_JSON='{"service_tier":"fast"}'
 
 | 模型<br />`MIDSCENE_MODEL_NAME` | Model family<br />`MIDSCENE_MODEL_FAMILY` | 备注 |
 | --- | --- | --- |
-| **V2.x 系列**<br />`mimo-v2.6-pro` `mimo-v2.6-flash` `mimo-v2.6-pro-ultraspeed` `mimo-v2.5` | `xiaomi-mimo` | 2.6 全系列支持多模态；2.5 仅 Omni 系列支持多模态输入。 |
+| **V2.x 系列**<br />`mimo-v2.6-flash` `mimo-v2.6-pro-ultraspeed` `mimo-v2.5` | `xiaomi-mimo` | 2.6 全系列支持多模态；2.5 仅 Omni 系列支持多模态输入。 |
 
 </div>
 
-配置示例（`mimo-v2.6-pro`）：
+配置示例（`mimo-v2.6-flash`）：
 
 <XiaomiMimoModelCard />
 
